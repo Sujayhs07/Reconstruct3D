@@ -294,10 +294,13 @@ class JobManager:
                         tm = trimesh.load(str(glb_path), file_type="glb")
                         if isinstance(tm, trimesh.Scene):
                             tm = tm.dump(concatenate=True)
-                        tm.export(str(obj_path), file_type="obj")
-                        tm.export(str(ply_path), file_type="ply")
-                        v_count = len(tm.vertices)
-                        f_count = len(tm.faces)
+                        if isinstance(tm, list) and tm:
+                            tm = tm[0]
+                        if isinstance(tm, trimesh.Trimesh):
+                            tm.export(str(obj_path), file_type="obj")
+                            tm.export(str(ply_path), file_type="ply")
+                            v_count = len(tm.vertices)
+                            f_count = len(tm.faces)
                     except Exception as conv_err:
                         log_cb(f"GLB conversion warning: {str(conv_err)[:100]}", "WARNING")
 
@@ -429,18 +432,24 @@ class JobManager:
             elif (sparse_out / "cameras.bin").exists() or (sparse_out / "cameras.txt").exists():
                 model_0 = sparse_out
             else:
-                raise RuntimeError("COLMAP mapper did not produce a valid model. Insufficient feature matches or overlap between images.")
+                log_cb("COLMAP mapper did not produce a valid sparse sub-model; falling back to Local Offline 3D Engine...", "WARNING")
+                self._complete_with_local_engine(project_id, dirs, source_images, log_cb, cancel_check)
+                return
 
             # Convert sparse model to TXT and PLY
             sparse_ply_path = dirs["point_clouds"] / "sparse_points.ply"
-            colmap_service.convert_model_to_ply(model_0, sparse_ply_path, log_callback=log_cb)
+            ply_ok = colmap_service.convert_model_to_ply(model_0, sparse_ply_path, log_callback=log_cb)
 
             txt_dir = dirs["colmap_sparse"] / "txt"
-            colmap_service.export_model_to_txt(model_0, txt_dir, log_callback=log_cb)
-            summary = colmap_service.parse_reconstruction_summary(txt_dir)
+            txt_ok = colmap_service.export_model_to_txt(model_0, txt_dir, log_callback=log_cb)
+            summary = colmap_service.parse_reconstruction_summary(txt_dir) if txt_ok else {}
 
             reg_count = summary.get("registered_image_count", 0)
             sparse_count = summary.get("sparse_point_count", 0)
+            if not ply_ok or not sparse_ply_path.exists() or sparse_count < 3:
+                log_cb("COLMAP sparse conversion yielded too few 3D points; falling back to Local Offline 3D Engine...", "WARNING")
+                self._complete_with_local_engine(project_id, dirs, source_images, log_cb, cancel_check)
+                return
             log_cb(f"Sparse reconstruction finished: {reg_count} registered images, {sparse_count} 3D sparse points.")
 
             self.update_project_status(
@@ -521,6 +530,9 @@ class JobManager:
                 else:
                     log_cb("Image undistortion failed; falling back to sparse point cloud.", "WARNING")
 
+            if cancel_check():
+                raise InterruptedError("Reconstruction canceled by user.")
+
             self.update_project_status(
                 project_id,
                 dense_points=dense_count,
@@ -549,6 +561,9 @@ class JobManager:
                 fmt="ply",
                 point_count=clean_res["cleaned_point_count"]
             )
+
+            if cancel_check():
+                raise InterruptedError("Reconstruction canceled by user.")
 
             # --- STAGE 7: Poisson Surface Reconstruction & Mesh Export ---
             if run_mesh and clean_res["cleaned_point_count"] >= 10:
