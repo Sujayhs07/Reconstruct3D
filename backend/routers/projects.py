@@ -6,7 +6,8 @@ from sqlalchemy import func, case
 from backend.database import get_db
 from backend.models import Project, ProjectImage, ReconstructionArtifact
 from backend.schemas import ProjectCreate, ProjectResponse, ProjectDetailResponse
-from backend.services.file_service import init_project_directories, get_project_dir, SAFE_PROJECT_ID_REGEX
+from backend.services.file_service import init_project_directories, get_project_dir, is_allowed_file, SAFE_PROJECT_ID_REGEX
+from backend.services.job_manager import job_manager
 from backend.config import settings
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -72,7 +73,7 @@ def get_project(project_id: str, db: Session = Depends(get_db)):
             target_dir = settings.PROJECTS_DIR / project_id
             if target_dir.exists():
                 dirs = init_project_directories(project_id)
-                n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+                n_imgs = len([p for p in dirs["source_images"].glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if dirs["source_images"].exists() else 0
                 project = Project(
                     id=project_id,
                     name=f"Project {project_id[:8]}",
@@ -92,6 +93,9 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
+
+    if job_manager.is_running(project_id):
+        job_manager.cancel_job(project_id)
 
     db.delete(project)
     db.commit()

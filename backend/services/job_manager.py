@@ -8,14 +8,14 @@ from typing import Dict, Any, Optional, Set
 from fastapi import WebSocket
 from backend.database import SessionLocal
 from backend.models import Project, ReconstructionLog, ReconstructionArtifact
-from backend.config import settings
+from backend.config import settings, load_dynamic_settings
 from backend.services.cv_service import CVService
 from backend.services.colmap_service import ColmapService
 from backend.services.cpu_dense_service import CPUDenseService
 from backend.services.open3d_service import Open3DService
 from backend.services.cloud_3d_service import HFTripoSRService
 from backend.services.local_3d_engine import Local3DEngine
-from backend.services.file_service import init_project_directories
+from backend.services.file_service import init_project_directories, is_allowed_file
 import trimesh
 
 class ConnectionManager:
@@ -246,13 +246,15 @@ class JobManager:
             )
             log_cb(f"Reconstruction started for project {project_id}")
 
-            source_images = [p for p in dirs["source_images"].glob("*.*") if p.is_file()]
+            source_images = sorted([p for p in dirs["source_images"].glob("*.*") if p.is_file() and is_allowed_file(p.name)])
             if len(source_images) < 1:
                 raise ValueError("No images found in project. Please upload at least 1-4 photos.")
 
+            engine_pref = str(load_dynamic_settings().get("engine_preference", "auto")).lower()
+
             # Unified Pipeline Logic:
             # For 1 to 6 photos (e.g. webcam or upload of single objects like bottles, cups, shoes):
-            # 1) 100% Free Hugging Face Spaces (Hunyuan3D-2, Image-to-3D, TripoSG)
+            # 1) 100% Free Hugging Face Spaces (Hunyuan3D-2, Image-to-3D, TripoSG) unless local/offline forced
             # 2) Local Offline 3D Engine on CPU (100% offline, zero cost)
             if len(source_images) <= 6:
                 log_cb(f"Smart 3D Object Pipeline active for {len(source_images)} input photograph(s).", "INFO")
@@ -260,20 +262,23 @@ class JobManager:
                 ai_result = None
 
                 # --- STEP 1: 100% Free Hugging Face Spaces ---
-                current_stage = "cloud_hf_generation"
-                self.update_project_status(project_id, active_stage="cloud_hf_generation", stage_progress=0.25)
-                log_cb("[Cloud AI] Connecting to Free Hugging Face 3D Spaces (0 cost, no paid credits)...", "INFO")
+                if engine_pref not in ("local", "offline"):
+                    current_stage = "cloud_hf_generation"
+                    self.update_project_status(project_id, active_stage="cloud_hf_generation", stage_progress=0.25)
+                    log_cb("[Cloud AI] Connecting to Free Hugging Face 3D Spaces (0 cost, no paid credits)...", "INFO")
 
-                try:
-                    ai_result = HFTripoSRService.generate_3d(
-                        image_paths=source_images,
-                        output_glb_path=glb_path,
-                        log_callback=log_cb,
-                        cancel_check=cancel_check
-                    )
-                except Exception as hf_err:
-                    log_cb(f"Hugging Face Space notice: {str(hf_err)[:80]}", "WARNING")
-                    ai_result = None
+                    try:
+                        ai_result = HFTripoSRService.generate_3d(
+                            image_paths=source_images,
+                            output_glb_path=glb_path,
+                            log_callback=log_cb,
+                            cancel_check=cancel_check
+                        )
+                    except Exception as hf_err:
+                        log_cb(f"Hugging Face Space notice: {str(hf_err)[:80]}", "WARNING")
+                        ai_result = None
+                else:
+                    log_cb("[Offline Mode] Engine preference set to local; skipping Cloud AI.", "INFO")
 
                 # If Free Cloud AI provider succeeded
                 if ai_result:
@@ -320,40 +325,13 @@ class JobManager:
                     log_cb(f"3D Reconstruction completed successfully using {provider_name}!", "INFO")
                     return
                 else:
-                    # --- STEP 2: 100% Offline Local Engine ---
                     log_cb("[Offline Fallback] Cloud AI Spaces unavailable/busy. Running 100% Offline Local Engine...", "INFO")
                     current_stage = "local_reconstruction"
                     self.update_project_status(project_id, active_stage="local_reconstruction", stage_progress=0.45)
-
-                    local_res = Local3DEngine.reconstruct_from_images(
-                        image_paths=source_images,
-                        exports_dir=dirs["exports"],
-                        point_clouds_dir=dirs["point_clouds"],
-                        log_callback=log_cb,
-                        cancel_check=cancel_check
+                    self._complete_with_local_engine(
+                        project_id, dirs, source_images, log_cb, cancel_check,
+                        done_msg="Local 3D Object Reconstruction completed successfully!"
                     )
-
-                    v_cnt = local_res["vertex_count"]
-                    f_cnt = local_res["triangle_count"]
-
-                    self._save_artifact(project_id, "model_mesh", local_res["glb_path"], "model.glb", "glb", vertex_count=v_cnt, triangle_count=f_cnt)
-                    self._save_artifact(project_id, "model_mesh", local_res["obj_path"], "model.obj", "obj", vertex_count=v_cnt, triangle_count=f_cnt)
-                    self._save_artifact(project_id, "model_mesh", local_res["ply_path"], "model.ply", "ply", vertex_count=v_cnt, triangle_count=f_cnt)
-                    self._save_artifact(project_id, "sparse_points", local_res["sparse_pcd_path"], "sparse_points.ply", "ply", point_count=v_cnt)
-                    self._save_artifact(project_id, "cleaned_points", local_res["cleaned_pcd_path"], "cleaned_points.ply", "ply", point_count=v_cnt)
-
-                    self.update_project_status(
-                        project_id,
-                        status="completed",
-                        active_stage="completed",
-                        stage_progress=1.0,
-                        registered_images=len(source_images),
-                        sparse_points=v_cnt,
-                        dense_points=v_cnt,
-                        mesh_vertices=v_cnt,
-                        mesh_triangles=f_cnt
-                    )
-                    log_cb("Local 3D Object Reconstruction completed successfully in ~1.8s!", "INFO")
                     return
 
             # --- STAGE 1: Image Preprocessing (For larger multi-view datasets) ---
@@ -380,12 +358,17 @@ class JobManager:
             if db_path.exists():
                 db_path.unlink()
 
-            success = colmap_service.extract_features(
-                database_path=db_path,
-                image_path=dirs["processed_images"],
-                log_callback=log_cb,
-                cancel_check=cancel_check
-            )
+            try:
+                success = colmap_service.extract_features(
+                    database_path=db_path,
+                    image_path=dirs["processed_images"],
+                    log_callback=log_cb,
+                    cancel_check=cancel_check
+                )
+            except FileNotFoundError:
+                log_cb("COLMAP binary not found on host; falling back to Local Offline 3D Engine...", "WARNING")
+                self._complete_with_local_engine(project_id, dirs, source_images, log_cb, cancel_check)
+                return
             if cancel_check():
                 raise InterruptedError("Reconstruction canceled by user.")
             if not success:
@@ -423,32 +406,7 @@ class JobManager:
                 raise InterruptedError("Reconstruction canceled by user.")
             if not success:
                 log_cb("COLMAP mapper could not triangulate sparse points. Seamlessly falling back to Local Offline 3D Engine...", "WARNING")
-                local_res = Local3DEngine.reconstruct_from_images(
-                    image_paths=source_images,
-                    exports_dir=dirs["exports"],
-                    point_clouds_dir=dirs["point_clouds"],
-                    log_callback=log_cb,
-                    cancel_check=cancel_check
-                )
-                v_cnt = local_res["vertex_count"]
-                f_cnt = local_res["triangle_count"]
-                self._save_artifact(project_id, "model_mesh", local_res["glb_path"], "model.glb", "glb", vertex_count=v_cnt, triangle_count=f_cnt)
-                self._save_artifact(project_id, "model_mesh", local_res["obj_path"], "model.obj", "obj", vertex_count=v_cnt, triangle_count=f_cnt)
-                self._save_artifact(project_id, "model_mesh", local_res["ply_path"], "model.ply", "ply", vertex_count=v_cnt, triangle_count=f_cnt)
-                self._save_artifact(project_id, "sparse_points", local_res["sparse_pcd_path"], "sparse_points.ply", "ply", point_count=v_cnt)
-                self._save_artifact(project_id, "cleaned_points", local_res["cleaned_pcd_path"], "cleaned_points.ply", "ply", point_count=v_cnt)
-                self.update_project_status(
-                    project_id,
-                    status="completed",
-                    active_stage="completed",
-                    stage_progress=1.0,
-                    registered_images=len(source_images),
-                    sparse_points=v_cnt,
-                    dense_points=v_cnt,
-                    mesh_vertices=v_cnt,
-                    mesh_triangles=f_cnt
-                )
-                log_cb("Local 3D Object Reconstruction completed successfully!", "INFO")
+                self._complete_with_local_engine(project_id, dirs, source_images, log_cb, cancel_check)
                 return
 
             # Locate the largest reconstructed sub-model among COLMAP outputs (e.g. '0', '1', ...)
@@ -608,25 +566,28 @@ class JobManager:
                 )
                 log_cb(f"Mesh generated: {mesh_res['vertex_count']} vertices, {mesh_res['triangle_count']} triangles.")
 
-                # Export to standard formats (PLY, OBJ, GLB)
-                current_stage = "mesh_export"
-                self.update_project_status(project_id, active_stage="mesh_export", stage_progress=0.95)
-                log_cb("Exporting 3D model to PLY, OBJ, and GLB formats...")
+                if mesh_res["vertex_count"] > 0 and mesh_res["triangle_count"] > 0:
+                    # Export to standard formats (PLY, OBJ, GLB)
+                    current_stage = "mesh_export"
+                    self.update_project_status(project_id, active_stage="mesh_export", stage_progress=0.95)
+                    log_cb("Exporting 3D model to PLY, OBJ, and GLB formats...")
 
-                export_base = dirs["exports"] / "model"
-                exported = Open3DService.export_mesh_formats(mesh_ply_path, export_base)
+                    export_base = dirs["exports"] / "model"
+                    exported = Open3DService.export_mesh_formats(mesh_ply_path, export_base)
 
-                for fmt, path_str in exported.items():
-                    p = Path(path_str)
-                    self._save_artifact(
-                        project_id=project_id,
-                        artifact_type="model_mesh",
-                        file_path=path_str,
-                        filename=p.name,
-                        fmt=fmt,
-                        vertex_count=mesh_res["vertex_count"],
-                        triangle_count=mesh_res["triangle_count"]
-                    )
+                    for fmt, path_str in exported.items():
+                        p = Path(path_str)
+                        self._save_artifact(
+                            project_id=project_id,
+                            artifact_type="model_mesh",
+                            file_path=path_str,
+                            filename=p.name,
+                            fmt=fmt,
+                            vertex_count=mesh_res["vertex_count"],
+                            triangle_count=mesh_res["triangle_count"]
+                        )
+                else:
+                    log_cb("Poisson surface mesh produced 0 triangles; skipping mesh format export.", "WARNING")
 
                 self.update_project_status(
                     project_id,
@@ -655,6 +616,43 @@ class JobManager:
             with self._lock:
                 self.active_threads.pop(project_id, None)
                 self.cancel_flags.pop(project_id, None)
+
+    def _complete_with_local_engine(
+        self,
+        project_id: str,
+        dirs: Dict[str, Path],
+        source_images: list[Path],
+        log_cb,
+        cancel_check,
+        done_msg: str = "Local 3D Object Reconstruction completed successfully!"
+    ):
+        """Runs the offline visual-hull engine and persists its generated 3D artifacts."""
+        local_res = Local3DEngine.reconstruct_from_images(
+            image_paths=source_images,
+            exports_dir=dirs["exports"],
+            point_clouds_dir=dirs["point_clouds"],
+            log_callback=log_cb,
+            cancel_check=cancel_check
+        )
+        v_cnt = local_res["vertex_count"]
+        f_cnt = local_res["triangle_count"]
+        self._save_artifact(project_id, "model_mesh", local_res["glb_path"], "model.glb", "glb", vertex_count=v_cnt, triangle_count=f_cnt)
+        self._save_artifact(project_id, "model_mesh", local_res["obj_path"], "model.obj", "obj", vertex_count=v_cnt, triangle_count=f_cnt)
+        self._save_artifact(project_id, "model_mesh", local_res["ply_path"], "model.ply", "ply", vertex_count=v_cnt, triangle_count=f_cnt)
+        self._save_artifact(project_id, "sparse_points", local_res["sparse_pcd_path"], "sparse_points.ply", "ply", point_count=v_cnt)
+        self._save_artifact(project_id, "cleaned_points", local_res["cleaned_pcd_path"], "cleaned_points.ply", "ply", point_count=v_cnt)
+        self.update_project_status(
+            project_id,
+            status="completed",
+            active_stage="completed",
+            stage_progress=1.0,
+            registered_images=len(source_images),
+            sparse_points=v_cnt,
+            dense_points=v_cnt,
+            mesh_vertices=v_cnt,
+            mesh_triangles=f_cnt
+        )
+        log_cb(done_msg, "INFO")
 
     def _save_artifact(
         self,

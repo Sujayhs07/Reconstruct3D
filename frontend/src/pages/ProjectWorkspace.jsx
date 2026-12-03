@@ -5,7 +5,6 @@ import {
   Sparkles,
   Cpu,
   Box,
-  Layers,
   ArrowLeft,
   Trash2,
   AlertCircle
@@ -125,11 +124,11 @@ export default function ProjectWorkspace() {
               </div>
               <div>
                 <span className="text-zinc-500 block text-[9px] sm:text-[10px]">SPARSE PTS</span>
-                <span className="text-zinc-200 font-medium">{project.sparse_points_count ?? 0}</span>
+                <span className="text-zinc-200 font-medium">{(project.sparse_point_count ?? 0).toLocaleString()}</span>
               </div>
               <div>
                 <span className="text-zinc-500 block text-[9px] sm:text-[10px]">MESH TRIS</span>
-                <span className="text-zinc-200 font-medium">{project.mesh_triangles_count ?? 0}</span>
+                <span className="text-zinc-200 font-medium">{(project.mesh_triangle_count ?? 0).toLocaleString()}</span>
               </div>
             </div>
 

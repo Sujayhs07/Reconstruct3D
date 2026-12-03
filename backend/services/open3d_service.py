@@ -8,7 +8,7 @@ from typing import Dict, Any, Tuple, Optional
 class Open3DService:
     @staticmethod
     def load_point_cloud(pcd_path: Path | str) -> o3d.geometry.PointCloud:
-        pcd = o3d.io.read_point_cloud(str(pcd_path))
+        pcd = o3d.io.read_point_cloud(Path(pcd_path))
         if pcd.is_empty():
             raise ValueError(f"Point cloud at {pcd_path} is empty or unreadable.")
         return pcd
@@ -78,7 +78,7 @@ class Open3DService:
                 pass
 
         Path(output_cleaned_path).parent.mkdir(parents=True, exist_ok=True)
-        o3d.io.write_point_cloud(str(output_cleaned_path), cleaned_pcd, write_ascii=False)
+        o3d.io.write_point_cloud(Path(output_cleaned_path), cleaned_pcd, write_ascii=False)
 
         stats = Open3DService.get_point_cloud_stats(cleaned_pcd)
         return {
@@ -144,7 +144,7 @@ class Open3DService:
             mesh.compute_vertex_normals()
 
         Path(output_mesh_path).parent.mkdir(parents=True, exist_ok=True)
-        o3d.io.write_triangle_mesh(str(output_mesh_path), mesh, write_ascii=False)
+        o3d.io.write_triangle_mesh(Path(output_mesh_path), mesh, write_ascii=False)
 
         bbox = mesh.get_axis_aligned_bounding_box()
         bounds_min = bbox.get_min_bound().tolist()
@@ -178,15 +178,15 @@ class Open3DService:
         obj_path = base.with_suffix(".obj")
         glb_path = base.with_suffix(".glb")
 
-        mesh = o3d.io.read_triangle_mesh(str(input_mesh_path))
+        mesh = o3d.io.read_triangle_mesh(Path(input_mesh_path))
         if mesh.is_empty():
             raise ValueError(f"Mesh at {input_mesh_path} is empty or unreadable.")
 
         # 1. Export PLY
-        o3d.io.write_triangle_mesh(str(ply_path), mesh, write_ascii=False)
+        o3d.io.write_triangle_mesh(ply_path, mesh, write_ascii=False)
 
         # 2. Export OBJ
-        o3d.io.write_triangle_mesh(str(obj_path), mesh, write_ascii=True)
+        o3d.io.write_triangle_mesh(obj_path, mesh, write_ascii=True)
 
         # 3. Export GLB via Trimesh
         vertices = np.asarray(mesh.vertices)

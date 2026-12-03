@@ -157,7 +157,7 @@ export default function MobileARViewer() {
               {project?.name || '3D Reconstructed Object'}
             </h1>
             <p className="text-[11px] text-zinc-400 font-mono">
-              Watertight Mesh · {stats.mesh_triangles?.toLocaleString() || '13,824'} triangles
+              {stats.mesh_triangles ? `Watertight Mesh · ${stats.mesh_triangles.toLocaleString()} triangles` : 'Watertight 3D Model'}
             </p>
           </div>
 

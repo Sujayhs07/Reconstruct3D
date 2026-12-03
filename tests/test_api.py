@@ -52,6 +52,7 @@ def test_project_crud_and_image_upload():
     analysis = analysis_resp.json()
     assert analysis["total_images"] == 2
     assert "quality_rating" in analysis
+    assert "is_suitable_for_sfm" in analysis
 
     # 4. Feature Extraction & Matching
     match_resp = client.post(f"/api/projects/{proj_id}/features", json={
@@ -138,3 +139,8 @@ def test_upload_to_missing_project_self_heals():
 
     # Cleanup
     client.delete(f"/api/projects/{missing_id}")
+
+def test_static_db_sidecars_blocked():
+    for suffix in ("test.db", "test.db-wal", "test.db-shm", "test.sqlite3"):
+        resp = client.get(f"/storage/{suffix}")
+        assert resp.status_code == 403

@@ -49,7 +49,7 @@ def sync_storage_projects():
     """
     from sqlalchemy.orm import Session
     from backend.models import Project
-    from backend.services.file_service import SAFE_PROJECT_ID_REGEX
+    from backend.services.file_service import SAFE_PROJECT_ID_REGEX, is_allowed_file
     try:
         with Session(engine) as db:
             if settings.PROJECTS_DIR.exists():
@@ -57,7 +57,7 @@ def sync_storage_projects():
                 for p_dir in settings.PROJECTS_DIR.iterdir():
                     if p_dir.is_dir() and SAFE_PROJECT_ID_REGEX.match(p_dir.name) and p_dir.name not in existing_ids:
                         src_dir = p_dir / "source_images"
-                        n_imgs = len(list(src_dir.glob("*.*"))) if src_dir.exists() else 0
+                        n_imgs = len([p for p in src_dir.glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if src_dir.exists() else 0
                         proj = Project(
                             id=p_dir.name,
                             name=f"Project {p_dir.name[:8]}",
@@ -78,11 +78,9 @@ def get_lan_ip() -> str:
     Used by MobileARModal so scanning the QR code on a smartphone opens the local server.
     """
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
     except Exception:
         return "127.0.0.1"
 
@@ -103,10 +101,15 @@ app.add_middleware(
 )
 
 # Safe StaticFiles handler to prevent access to database or sensitive files
+BLOCKED_STATIC_SUFFIXES = (
+    ".db", ".db-wal", ".db-shm", ".db-journal",
+    ".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite-shm",
+)
+
 class SafeStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope):
         norm = path.replace("\\", "/").lower()
-        if norm.endswith(".db") or norm.endswith(".sqlite") or "/." in f"/{norm}":
+        if norm.endswith(BLOCKED_STATIC_SUFFIXES) or "/." in f"/{norm}":
             raise HTTPException(status_code=403, detail="Access denied.")
         return await super().get_response(path, scope)
 

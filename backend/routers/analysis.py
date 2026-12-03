@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from backend.config import settings
 from backend.database import get_db
 from backend.models import Project, ProjectImage
-from backend.services.file_service import get_project_dir, init_project_directories, SAFE_PROJECT_ID_REGEX
+from backend.services.file_service import get_project_dir, init_project_directories, is_allowed_file, SAFE_PROJECT_ID_REGEX
 from backend.services.gemini_service import GeminiVisionService
 
 router = APIRouter(prefix="/api/projects/{project_id}/analysis", tags=["analysis"])
@@ -17,7 +17,7 @@ def _get_or_restore_project(project_id: str, db: Session) -> Project:
         target_dir = settings.PROJECTS_DIR / project_id
         if target_dir.exists():
             dirs = init_project_directories(project_id)
-            n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+            n_imgs = len([p for p in dirs["source_images"].glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if dirs["source_images"].exists() else 0
             project = Project(
                 id=project_id,
                 name=f"Project {project_id[:8]}",
@@ -40,7 +40,7 @@ def get_project_angle_coverage(project_id: str, db: Session = Depends(get_db)):
 
     p_dir = get_project_dir(project_id)
     source_dir = p_dir / "source_images"
-    image_paths = sorted([p for p in source_dir.glob("*.*") if p.is_file()]) if source_dir.exists() else []
+    image_paths = sorted([p for p in source_dir.glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if source_dir.exists() else []
 
     return GeminiVisionService.analyze_coverage_and_angles(image_paths)
 
@@ -60,6 +60,7 @@ def get_project_image_analysis(project_id: str, db: Session = Depends(get_db)):
             "avg_brightness": 0.0,
             "avg_keypoints": 0,
             "quality_rating": "N/A",
+            "is_suitable_for_sfm": False,
             "recommendations": ["Upload at least 3-10 overlapping photographs to begin analysis."]
         }
 
@@ -113,6 +114,7 @@ def get_project_image_analysis(project_id: str, db: Session = Depends(get_db)):
         "avg_brightness": avg_brightness,
         "avg_keypoints": avg_keypoints,
         "quality_rating": rating,
+        "is_suitable_for_sfm": total >= 6 and (total - blurry) >= 4,
         "recommendations": recommendations,
         "sharpness_distribution": [
             {"filename": img.original_filename, "sharpness": img.sharpness, "is_blurry": img.is_blurry}

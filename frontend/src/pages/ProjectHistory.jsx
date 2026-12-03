@@ -3,12 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   FolderArchive,
   Search,
-  Box,
-  Trash2,
-  Calendar,
-  ArrowRight,
-  CheckCircle2,
-  AlertCircle
+  Trash2
 } from 'lucide-react';
 import { getProjects, deleteProject } from '../api/client';
 
@@ -117,11 +112,11 @@ export default function ProjectHistory() {
                   </div>
                   <div>
                     <span className="block text-zinc-500">SPARSE PTS</span>
-                    <span className="text-zinc-200 font-semibold">{proj.sparse_points_count ?? 0}</span>
+                    <span className="text-zinc-200 font-semibold">{(proj.sparse_point_count ?? 0).toLocaleString()}</span>
                   </div>
                   <div>
                     <span className="block text-zinc-500">MESH TRIS</span>
-                    <span className="text-zinc-200 font-semibold">{proj.mesh_triangles_count ?? 0}</span>
+                    <span className="text-zinc-200 font-semibold">{(proj.mesh_triangle_count ?? 0).toLocaleString()}</span>
                   </div>
                 </div>
 
@@ -190,9 +185,9 @@ export default function ProjectHistory() {
                         </span>
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-zinc-200">{proj.image_count ?? 0}</td>
-                      <td className="py-3.5 px-4 text-zinc-300">{(proj.sparse_points_count ?? 0).toLocaleString()}</td>
-                      <td className="py-3.5 px-4 text-blue-400">{(proj.dense_points_count ?? 0).toLocaleString()}</td>
-                      <td className="py-3.5 px-4 text-zinc-200">{(proj.mesh_triangles_count ?? 0).toLocaleString()}</td>
+                      <td className="py-3.5 px-4 text-zinc-300">{(proj.sparse_point_count ?? 0).toLocaleString()}</td>
+                      <td className="py-3.5 px-4 text-blue-400">{(proj.dense_point_count ?? 0).toLocaleString()}</td>
+                      <td className="py-3.5 px-4 text-zinc-200">{(proj.mesh_triangle_count ?? 0).toLocaleString()}</td>
                       <td className="py-3.5 px-4 text-zinc-500 text-[11px]">
                         {proj.created_at ? new Date(proj.created_at).toLocaleDateString() : '11/17/2026'}
                       </td>

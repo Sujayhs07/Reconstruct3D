@@ -51,7 +51,7 @@ export default function CoverageRadar({
   const missing = data?.missing_angles || [];
   const coverageScore = data?.coverage_score ?? 0;
   const objectName = data?.object_name || 'Target Object';
-  const provider = data?.provider === 'gemini-1.5-flash' ? 'Gemini 1.5 Flash Vision' : 'Spatial AI Agent';
+  const provider = data?.provider?.startsWith('gemini') ? 'Gemini 2.5 Flash Vision' : 'Spatial AI Agent';
 
   // Determine which quadrants are covered
   const hasAngle = (minDeg, maxDeg) => {

@@ -328,7 +328,7 @@ class Local3DEngine:
         o3d_mesh.triangles = o3d.utility.Vector3iVector(faces_np)
         o3d_mesh.vertex_colors = o3d.utility.Vector3dVector(colors_np)
         o3d_mesh.compute_vertex_normals()
-        o3d.io.write_triangle_mesh(str(ply_path), o3d_mesh, write_ascii=False)
+        o3d.io.write_triangle_mesh(ply_path, o3d_mesh, write_ascii=False)
 
         # Also save point cloud representations
         sparse_pcd_path = point_clouds_dir / "sparse_points.ply"
@@ -338,8 +338,8 @@ class Local3DEngine:
         pcd.points = o3d_mesh.vertices
         pcd.colors = o3d_mesh.vertex_colors
         pcd.normals = o3d_mesh.vertex_normals
-        o3d.io.write_point_cloud(str(sparse_pcd_path), pcd, write_ascii=False)
-        o3d.io.write_point_cloud(str(cleaned_pcd_path), pcd, write_ascii=False)
+        o3d.io.write_point_cloud(sparse_pcd_path, pcd, write_ascii=False)
+        o3d.io.write_point_cloud(cleaned_pcd_path, pcd, write_ascii=False)
 
         if log_callback:
             log_callback("Exported production 3D assets: model.glb, model.obj, model.ply.", "INFO")

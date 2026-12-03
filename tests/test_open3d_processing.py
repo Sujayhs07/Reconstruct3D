@@ -28,7 +28,7 @@ def test_point_cloud_and_mesh_processing(tmp_path: Path):
     in_ply = tmp_path / "raw.ply"
     clean_ply = tmp_path / "clean.ply"
     mesh_ply = tmp_path / "mesh.ply"
-    o3d.io.write_point_cloud(str(in_ply), pcd)
+    o3d.io.write_point_cloud(in_ply, pcd)
 
     # 1. Test Outlier Removal & Normal Estimation
     clean_res = Open3DService.process_point_cloud(in_ply, clean_ply, nb_neighbors=15, std_ratio=1.5)

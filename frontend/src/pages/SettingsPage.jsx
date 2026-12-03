@@ -185,7 +185,7 @@ export default function SettingsPage() {
 
               <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/80">
                 <span className="text-zinc-400">Max Upload Size</span>
-                <span className="text-zinc-200">100 MB per photograph</span>
+                <span className="text-zinc-200">50 MB per photograph</span>
               </div>
 
               <div className="flex items-center justify-between p-3 rounded-lg bg-zinc-950/80 border border-zinc-800/80">

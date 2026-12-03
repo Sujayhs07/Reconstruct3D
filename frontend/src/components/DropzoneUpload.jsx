@@ -19,7 +19,7 @@ export default function DropzoneUpload({ projectId, onImagesUploaded, onClose })
   const [errorMessage, setErrorMessage] = useState(null);
 
   const allowedExtensions = ['jpg', 'jpeg', 'png', 'webp'];
-  const maxSizeBytes = 100 * 1024 * 1024; // 100MB matching Image 3
+  const maxSizeBytes = 50 * 1024 * 1024; // Matches backend MAX_IMAGE_UPLOAD_SIZE_MB
 
   const handleFiles = (files) => {
     setErrorMessage(null);
@@ -32,7 +32,7 @@ export default function DropzoneUpload({ projectId, onImagesUploaded, onClose })
         continue;
       }
       if (file.size > maxSizeBytes) {
-        setErrorMessage(`File "${file.name}" exceeds the 100MB limit.`);
+        setErrorMessage(`File "${file.name}" exceeds the 50MB limit.`);
         continue;
       }
       valid.push({
@@ -199,7 +199,7 @@ export default function DropzoneUpload({ projectId, onImagesUploaded, onClose })
             </span>
           </p>
           <span className="text-[11px] font-mono text-zinc-500 mt-1 block">
-            Max file size: 100MB
+            Max file size: 50MB
           </span>
         </div>
       </div>

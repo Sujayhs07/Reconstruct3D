@@ -28,6 +28,7 @@ import { OrbitControls, Grid, Center } from '@react-three/drei';
 import * as THREE from 'three';
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import {
   RotateCcw,
   Maximize2,
@@ -200,6 +201,93 @@ function GLBModel({ url, wireframe, onLoaded }) {
   return <primitive object={scene} />;
 }
 
+function OBJModel({ url, wireframe, color, onLoaded }) {
+  const [group, setGroup] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    let loadedGroup = null;
+    const loader = new OBJLoader();
+    loader.load(
+      url,
+      (obj) => {
+        if (!active) {
+          obj.traverse((child) => {
+            if (child.isMesh) {
+              if (child.geometry) child.geometry.dispose();
+              if (child.material) {
+                if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+                else child.material.dispose();
+              }
+            }
+          });
+          return;
+        }
+        loadedGroup = obj;
+        let vCount = 0;
+        let fCount = 0;
+        obj.traverse((child) => {
+          if (child.isMesh && child.geometry) {
+            const geo = child.geometry;
+            if (!geo.attributes.normal && geo.attributes.position && geo.attributes.position.count >= 3) {
+              try {
+                geo.computeVertexNormals();
+              } catch (e) {
+                console.warn('computeVertexNormals skipped:', e);
+              }
+            }
+            const hasColors = !!geo.attributes.color;
+            child.material = new THREE.MeshStandardMaterial({
+              vertexColors: hasColors,
+              color: hasColors ? undefined : color,
+              wireframe,
+              roughness: 0.45,
+              metalness: 0.15,
+              side: THREE.DoubleSide
+            });
+            const posCount = geo.attributes.position ? geo.attributes.position.count : 0;
+            vCount += posCount;
+            fCount += geo.index ? geo.index.count / 3 : posCount / 3;
+          }
+        });
+        setGroup(obj);
+        if (onLoaded) {
+          onLoaded({ vertexCount: vCount, faceCount: Math.round(fCount) });
+        }
+      },
+      undefined,
+      (err) => console.error('Error loading OBJ:', err)
+    );
+    return () => {
+      active = false;
+      if (loadedGroup) {
+        loadedGroup.traverse((child) => {
+          if (child.isMesh) {
+            if (child.geometry) child.geometry.dispose();
+            if (child.material) {
+              if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+              else child.material.dispose();
+            }
+          }
+        });
+      }
+    };
+  }, [url]);
+
+  useEffect(() => {
+    if (group) {
+      group.traverse((child) => {
+        if (child.isMesh && child.material) {
+          child.material.wireframe = wireframe;
+        }
+      });
+    }
+  }, [group, wireframe]);
+
+  if (!group) return null;
+  return <primitive object={group} />;
+}
+
 // Procedural fallback when no file is loaded yet
 function ProceduralCADModel({ wireframe, isPointCloud, pointSize }) {
   const groupRef = useRef();
@@ -264,7 +352,7 @@ export default function Viewer3D({
   const containerRef = useRef(null);
   const controlsRef = useRef(null);
 
-  const [wireframe, setWireframe] = useState(true);
+  const [wireframe, setWireframe] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [showProperties, setShowProperties] = useState(typeof window !== 'undefined' ? window.innerWidth >= 1024 : false);
@@ -275,7 +363,7 @@ export default function Viewer3D({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
   const [viewAngle, setViewAngle] = useState('perspective');
-  const [meshStats, setMeshStats] = useState({ vertexCount: 24851382, faceCount: 8742 });
+  const [meshStats, setMeshStats] = useState({ vertexCount: 0, faceCount: 0 });
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -479,18 +567,20 @@ export default function Viewer3D({
               Statistics
             </div>
             <div className="flex justify-between text-zinc-400">
-              <span className="text-zinc-500">Parts:</span>
-              <span className="text-zinc-200 font-medium">8,742</span>
+              <span className="text-zinc-500">Vertices / Pts:</span>
+              <span className="text-zinc-200 font-medium">
+                {(meshStats.vertexCount || stats.mesh_vertices || stats.dense_points || 0).toLocaleString()}
+              </span>
             </div>
             <div className="flex justify-between text-zinc-400">
               <span className="text-zinc-500">Triangles:</span>
               <span className="text-zinc-100 font-bold">
-                {(meshStats.faceCount || stats.triangle_count || 24851382).toLocaleString()}
+                {(meshStats.faceCount || stats.mesh_triangles || 0).toLocaleString()}
               </span>
             </div>
             <div className="flex justify-between text-zinc-400">
-              <span className="text-zinc-500">Materials:</span>
-              <span className="text-zinc-200 font-medium">128</span>
+              <span className="text-zinc-500">Format:</span>
+              <span className="text-zinc-200 font-medium uppercase">{format}</span>
             </div>
           </div>
         </div>
@@ -511,8 +601,10 @@ export default function Viewer3D({
 
           <Center>
             {modelUrl ? (
-              format.toLowerCase() === 'glb' ? (
+              format.toLowerCase() === 'glb' || format.toLowerCase() === 'gltf' ? (
                 <GLBModel url={modelUrl} wireframe={wireframe} onLoaded={setMeshStats} />
+              ) : format.toLowerCase() === 'obj' ? (
+                <OBJModel url={modelUrl} wireframe={wireframe} color={modelColor} onLoaded={setMeshStats} />
               ) : (
                 <PLYModel
                   url={modelUrl}
@@ -554,11 +646,20 @@ export default function Viewer3D({
 
       {/* 6. Bottom Viewport HUD Bar matching Image 4 */}
       <div className="h-9 bg-[#0d0d10] border-t border-white/[0.08] px-2.5 sm:px-4 flex items-center justify-between text-xs text-zinc-400 font-mono select-none overflow-x-auto no-scrollbar">
-        {/* Left: View Dropdown */}
+        {/* Left: View Preset Selector */}
         <div className="flex items-center space-x-1.5 shrink-0">
           <div className="flex items-center space-x-1 px-2 py-0.5 rounded bg-zinc-900 border border-zinc-800 text-[10px] sm:text-[11px] text-zinc-300">
-            <span>View: {viewAngle.toUpperCase()}</span>
-            <ChevronDown className="w-3 h-3 text-zinc-500" />
+            <span>View:</span>
+            <select
+              value={viewAngle}
+              onChange={(e) => handleResetCamera(e.target.value)}
+              className="bg-transparent text-zinc-200 uppercase focus:outline-none cursor-pointer"
+            >
+              <option value="perspective" className="bg-zinc-900">PERSPECTIVE</option>
+              <option value="front" className="bg-zinc-900">FRONT</option>
+              <option value="top" className="bg-zinc-900">TOP</option>
+              <option value="side" className="bg-zinc-900">SIDE</option>
+            </select>
           </div>
         </div>
 
@@ -588,7 +689,9 @@ export default function Viewer3D({
           <span className="hidden sm:inline">Scale: 1:1</span>
           <span className="text-zinc-700 hidden sm:inline">|</span>
           <span className="text-zinc-200 font-semibold truncate">
-            Tris: {(meshStats.faceCount || stats.triangle_count || 24851382).toLocaleString()}
+            {isPointCloud
+              ? `Pts: ${(meshStats.vertexCount || stats.dense_points || 0).toLocaleString()}`
+              : `Tris: ${(meshStats.faceCount || stats.mesh_triangles || 0).toLocaleString()}`}
           </span>
         </div>
       </div>

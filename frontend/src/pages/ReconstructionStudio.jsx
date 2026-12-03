@@ -33,7 +33,8 @@ import {
   startReconstruction,
   cancelReconstruction,
   getReconstructionStatus,
-  getReconstructionLogs
+  getReconstructionLogs,
+  getAppSettings
 } from '../api/client';
 import TerminalLogs from '../components/TerminalLogs';
 import CoverageRadar from '../components/CoverageRadar';
@@ -67,9 +68,20 @@ export default function ReconstructionStudio() {
   const [initialLogs, setInitialLogs] = useState([]);
   const [runDense, setRunDense] = useState(true);
   const [runMesh, setRunMesh] = useState(true);
+  const [poissonDepth, setPoissonDepth] = useState(9);
   const [isStarting, setIsStarting] = useState(false);
   const [errorBanner, setErrorBanner] = useState(null);
   const lastStatusRef = useRef(project?.status);
+
+  useEffect(() => {
+    getAppSettings()
+      .then((res) => {
+        if (res.data?.poisson_depth) {
+          setPoissonDepth(Number(res.data.poisson_depth));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let interval = null;
@@ -104,9 +116,11 @@ export default function ReconstructionStudio() {
       await startReconstruction(id, {
         run_dense: runDense,
         run_mesh: runMesh,
-        poisson_depth: 9,
+        poisson_depth: poissonDepth,
         decimation_triangles: 50000
       });
+      const stRes = await getReconstructionStatus(id);
+      setStatusData(stRes.data);
       reloadProject();
     } catch (err) {
       console.error('Start reconstruction failed:', err);
@@ -119,6 +133,8 @@ export default function ReconstructionStudio() {
   const handleCancel = async () => {
     try {
       await cancelReconstruction(id);
+      const stRes = await getReconstructionStatus(id);
+      setStatusData(stRes.data);
       reloadProject();
     } catch (err) {
       console.error('Cancel failed:', err);
@@ -129,10 +145,26 @@ export default function ReconstructionStudio() {
   const isCompleted = statusData.status === 'completed';
 
   const activityEvents = [
-    { role: '3D Engine', desc: '3D geometry and camera poses synthesized', time: '1m ago' },
-    { role: 'SIFT Matcher', desc: 'Verified 4,120 matches across 12 image pairs', time: '2m ago' },
-    { role: 'Open3D Worker', desc: 'Poisson surface mesh generated', time: '30s ago' },
-    { role: 'Pipeline Manager', desc: 'Validating output PLY, OBJ, GLB files', time: '10s ago' },
+    {
+      role: 'Registered Views',
+      desc: `${statusData.registered_image_count || 0} / ${project?.image_count || 0} camera frames aligned`,
+      status: (statusData.registered_image_count || 0) > 0 ? 'Done' : 'Waiting'
+    },
+    {
+      role: 'Sparse SfM Cloud',
+      desc: `${(statusData.sparse_point_count || 0).toLocaleString()} triangulated 3D keypoints`,
+      status: (statusData.sparse_point_count || 0) > 0 ? 'Ready' : 'Pending'
+    },
+    {
+      role: 'Dense MVS Cloud',
+      desc: `${(statusData.dense_point_count || 0).toLocaleString()} fused dense surface points`,
+      status: runDense ? ((statusData.dense_point_count || 0) > 0 ? 'Ready' : 'Pending') : 'Skipped'
+    },
+    {
+      role: 'Surface Mesh Export',
+      desc: `${(statusData.mesh_triangle_count || 0).toLocaleString()} triangles (Depth ${poissonDepth})`,
+      status: runMesh ? ((statusData.mesh_triangle_count || 0) > 0 ? 'Exported' : 'Pending') : 'Skipped'
+    },
   ];
 
   return (
@@ -150,10 +182,10 @@ export default function ReconstructionStudio() {
           <div className="hidden xs:block h-4 w-[1px] bg-zinc-800" />
 
           <div className="flex items-center space-x-2 text-xs">
-            <span className="font-semibold text-zinc-100 tracking-tight">zeriQ</span>
+            <span className="font-semibold text-zinc-100 tracking-tight">Reconstruct3D</span>
             <span className="text-zinc-600">/</span>
             <span className="text-zinc-400 font-mono truncate max-w-[150px] xs:max-w-xs">
-              Project: {project?.name || 'zeriq-app'}
+              Project: {project?.name || id}
             </span>
           </div>
         </div>
@@ -226,12 +258,37 @@ export default function ReconstructionStudio() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Left Column: Autonomous Pipeline Vertical Stepper */}
         <div className="lg:col-span-8 rounded-xl surface-panel p-5 border border-white/[0.08] space-y-5">
-          <div className="space-y-1">
-            <h2 className="text-base font-bold text-zinc-100 tracking-tight m-0">
-              Autonomous pipeline
-            </h2>
-            <div className="text-xs font-mono text-zinc-500">
-              Plan → Scope → Edit → Validate → PR
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-zinc-100 tracking-tight m-0">
+                Reconstruction Pipeline
+              </h2>
+              <div className="text-xs font-mono text-zinc-500">
+                Validate → SIFT Match → SfM / AI → Dense MVS → Poisson Export
+              </div>
+            </div>
+
+            <div className="flex items-center space-x-2 text-[11px] font-mono">
+              <label className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={runDense}
+                  onChange={(e) => setRunDense(e.target.checked)}
+                  disabled={isRunning}
+                  className="accent-blue-500"
+                />
+                <span>Dense MVS</span>
+              </label>
+              <label className="flex items-center space-x-1.5 px-2.5 py-1 rounded bg-zinc-900 border border-zinc-800 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={runMesh}
+                  onChange={(e) => setRunMesh(e.target.checked)}
+                  disabled={isRunning}
+                  className="accent-blue-500"
+                />
+                <span>Poisson Mesh</span>
+              </label>
             </div>
           </div>
 
@@ -331,8 +388,8 @@ export default function ReconstructionStudio() {
                 </div>
 
                 <div className="flex items-center space-x-1.5 text-[10px] font-mono text-zinc-500 shrink-0">
-                  <span>{act.time}</span>
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  <span>{act.status}</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${act.status === 'Done' || act.status === 'Ready' || act.status === 'Exported' ? 'bg-emerald-400' : 'bg-zinc-600'}`} />
                 </div>
               </div>
             ))}

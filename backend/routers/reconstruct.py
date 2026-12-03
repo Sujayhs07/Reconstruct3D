@@ -9,7 +9,7 @@ from backend.models import Project, ReconstructionLog
 from backend.schemas import ReconstructionStartRequest, ReconstructionLogResponse
 from backend.services.job_manager import job_manager
 from backend.services.colmap_service import ColmapService
-from backend.services.file_service import init_project_directories, SAFE_PROJECT_ID_REGEX
+from backend.services.file_service import init_project_directories, is_allowed_file, SAFE_PROJECT_ID_REGEX
 
 router = APIRouter(prefix="/api/projects/{project_id}", tags=["reconstruction"])
 
@@ -25,7 +25,7 @@ def start_reconstruction(
 
     if project.image_count < 1:
         dirs = init_project_directories(project_id)
-        disk_count = len([p for p in dirs["source_images"].glob("*.*") if p.is_file()]) if dirs["source_images"].exists() else 0
+        disk_count = len([p for p in dirs["source_images"].glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if dirs["source_images"].exists() else 0
         if disk_count < 1:
             raise HTTPException(status_code=400, detail="Reconstruction requires at least 1 image.")
         project.image_count = disk_count
@@ -67,7 +67,7 @@ def get_reconstruction_status(project_id: str, db: Session = Depends(get_db)):
             target_dir = settings.PROJECTS_DIR / project_id
             if target_dir.exists():
                 dirs = init_project_directories(project_id)
-                n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+                n_imgs = len([p for p in dirs["source_images"].glob("*.*") if p.is_file() and is_allowed_file(p.name)]) if dirs["source_images"].exists() else 0
                 project = Project(
                     id=project_id,
                     name=f"Project {project_id[:8]}",

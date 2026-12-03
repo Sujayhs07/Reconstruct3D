@@ -50,7 +50,7 @@ class GeminiVisionService:
     @classmethod
     def analyze_coverage_and_angles(cls, image_paths: List[Path]) -> Dict[str, Any]:
         """
-        Analyzes 1 to 6 images with Gemini 1.5 Flash to estimate:
+        Analyzes 1 to 6 images with Gemini 2.5 Flash to estimate:
         - Primary object name
         - Viewpoint angles (azimuth & elevation)
         - 2D Bounding box for smart cropping
@@ -78,11 +78,15 @@ class GeminiVisionService:
                     if max(h, w) > 1024:
                         scale = 1024.0 / float(max(h, w))
                         img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-                    _, enc = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+                    ok, enc = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
                     del img
-                    b64_bytes = base64.b64encode(enc.tobytes()).decode("utf-8")
+                    if ok:
+                        b64_bytes = base64.b64encode(enc.tobytes()).decode("utf-8")
+                        mime = "image/jpeg"
+                    else:
+                        with open(p, "rb") as f:
+                            b64_bytes = base64.b64encode(f.read()).decode("utf-8")
                     del enc
-                    mime = "image/jpeg"
                 else:
                     with open(p, "rb") as f:
                         b64_bytes = base64.b64encode(f.read()).decode("utf-8")

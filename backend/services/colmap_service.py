@@ -3,11 +3,20 @@ import subprocess
 import shutil
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Callable
-from backend.config import settings
+from backend.config import settings, load_dynamic_settings
 
 class ColmapService:
     def __init__(self, colmap_path: Optional[str] = None):
         self.colmap_path = colmap_path or settings.COLMAP_PATH
+
+    @staticmethod
+    def _get_cpu_threads() -> str:
+        raw = str(load_dynamic_settings().get("cpu_threads", "-1")).strip()
+        try:
+            val = int(raw)
+            return str(val) if val == -1 or val > 0 else "-1"
+        except ValueError:
+            return "-1"
 
     def _run_colmap_command(
         self,
@@ -40,6 +49,12 @@ class ColmapService:
                 for line in iter(process.stdout.readline, ""):
                     if cancel_check and cancel_check():
                         process.terminate()
+                        try:
+                            process.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                            process.wait()
+                        process.stdout.close()
                         if log_callback:
                             log_callback("COLMAP process canceled by user.", "WARNING")
                         return -1
@@ -53,6 +68,15 @@ class ColmapService:
             return return_code
         except Exception as e:
             process.kill()
+            if process.stdout is not None:
+                try:
+                    process.stdout.close()
+                except Exception:
+                    pass
+            try:
+                process.wait(timeout=5)
+            except Exception:
+                pass
             if log_callback:
                 log_callback(f"COLMAP execution error: {str(e)}", "ERROR")
             raise
@@ -72,7 +96,7 @@ class ColmapService:
             "--ImageReader.single_camera", "1",
             "--ImageReader.camera_model", "SIMPLE_RADIAL",
             "--FeatureExtraction.use_gpu", "0",
-            "--FeatureExtraction.num_threads", "-1"
+            "--FeatureExtraction.num_threads", self._get_cpu_threads()
         ]
         ret = self._run_colmap_command(args, log_callback, cancel_check)
         return ret == 0
@@ -88,7 +112,7 @@ class ColmapService:
             "exhaustive_matcher",
             "--database_path", str(database_path),
             "--FeatureMatching.use_gpu", "0",
-            "--FeatureMatching.num_threads", "-1"
+            "--FeatureMatching.num_threads", self._get_cpu_threads()
         ]
         ret = self._run_colmap_command(args, log_callback, cancel_check)
         return ret == 0
@@ -109,7 +133,7 @@ class ColmapService:
             "--image_path", str(image_path),
             "--output_path", str(output_sparse_dir),
             "--Mapper.min_model_size", "3",
-            "--Mapper.num_threads", "-1"
+            "--Mapper.num_threads", self._get_cpu_threads()
         ]
         ret = self._run_colmap_command(args, log_callback, cancel_check)
         return ret == 0
@@ -237,7 +261,7 @@ class ColmapService:
             "--workspace_path", str(dense_workspace_dir),
             "--workspace_format", "COLMAP",
             "--PatchMatchStereo.gpu_index", "-1",
-            "--PatchMatchStereo.num_threads", "-1"
+            "--PatchMatchStereo.num_threads", self._get_cpu_threads()
         ]
         ret = self._run_colmap_command(args, log_callback, cancel_check)
         return ret == 0

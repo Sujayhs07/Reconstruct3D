@@ -180,7 +180,7 @@ export default function Dashboard() {
             </div>
           </div>
           <div className="self-start text-[10px] font-mono text-emerald-400 font-medium px-1.5 py-0.5 rounded bg-emerald-950/40 border border-emerald-800/40">
-            ↑ +2
+            Ingested
           </div>
         </div>
 
@@ -286,11 +286,11 @@ export default function Dashboard() {
                       </div>
                       <div>
                         <span className="block text-zinc-500">POINTS</span>
-                        <span className="text-zinc-200 font-medium">{project.sparse_points_count ?? 0}</span>
+                        <span className="text-zinc-200 font-medium">{(project.sparse_point_count ?? 0).toLocaleString()}</span>
                       </div>
                       <div>
                         <span className="block text-zinc-500">MESH TRIS</span>
-                        <span className="text-zinc-200 font-medium">{project.mesh_triangles_count ?? 0}</span>
+                        <span className="text-zinc-200 font-medium">{(project.mesh_triangle_count ?? 0).toLocaleString()}</span>
                       </div>
                     </div>
                   </div>

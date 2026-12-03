@@ -55,6 +55,7 @@ export default function ImageAnalysis() {
             {analysis?.quality_rating === 'Good' && <span className="text-blue-400">Good</span>}
             {analysis?.quality_rating === 'Fair' && <span className="text-amber-400">Fair</span>}
             {analysis?.quality_rating === 'Poor' && <span className="text-rose-400">Needs Review</span>}
+            {(!analysis?.quality_rating || analysis?.quality_rating === 'N/A') && <span className="text-zinc-500">N/A</span>}
           </div>
           <span className="text-[11px] text-zinc-400">{analysis?.total_images} photographs assessed</span>
         </div>

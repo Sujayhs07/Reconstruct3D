@@ -1,12 +1,14 @@
 """
 CPU Dense Multi-View Stereo Service
-----------------------------------
+-----------------------------------
 Provides a pure-CPU dense stereo matching and point cloud fusion fallback when
 COLMAP's PatchMatchStereo is unavailable (e.g., systems without an NVIDIA CUDA GPU).
 Uses calibrated pinhole camera poses from COLMAP image_undistorter, OpenCV stereo
-rectification + Semi-Global Block Matching (StereoSGBM), and Open3D voxel fusion.
+rectification + Semi-Global Block Matching (StereoSGBM), photometric gradient
+filtering, and Open3D voxel fusion.
 """
 
+import gc
 from pathlib import Path
 from typing import Dict, Any, List, Tuple, Optional, Callable
 import cv2
@@ -15,8 +17,10 @@ import open3d as o3d
 
 
 def _qvec_to_rotmat(qvec: np.ndarray) -> np.ndarray:
-    """Converts a COLMAP quaternion (qw, qx, qy, qz) to a 3x3 rotation matrix."""
-    qw, qx, qy, qz = qvec
+    """Converts a normalized COLMAP quaternion (qw, qx, qy, qz) to a 3x3 rotation matrix."""
+    norm = float(np.linalg.norm(qvec))
+    q = qvec / norm if norm > 1e-12 else np.array([1.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    qw, qx, qy, qz = q
     return np.array([
         [1 - 2 * qy**2 - 2 * qz**2, 2 * qx * qy - 2 * qz * qw, 2 * qx * qz + 2 * qy * qw],
         [2 * qx * qy + 2 * qz * qw, 1 - 2 * qx**2 - 2 * qz**2, 2 * qy * qz - 2 * qx * qw],
@@ -133,6 +137,67 @@ def _select_stereo_pairs(
     return pairs
 
 
+def _rectify_stereo_pair(
+    im1: np.ndarray,
+    im2: np.ndarray,
+    cam1: Dict[str, Any],
+    cam2: Dict[str, Any],
+    K1: np.ndarray,
+    K2: np.ndarray,
+    size: Tuple[int, int],
+    zero_dist: np.ndarray
+) -> Tuple[
+    np.ndarray,
+    np.ndarray,
+    Dict[str, Any],
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+    np.ndarray,
+]:
+    """Rectifies a camera pair and swaps orientation if needed so disparity is positive."""
+    R1 = cam1["R"]
+    t1 = cam1["t"].reshape(3, 1)
+    R2 = cam2["R"]
+    t2 = cam2["t"].reshape(3, 1)
+    R_rel = R2 @ R1.T
+    t_rel = t2 - R_rel @ t1
+
+    R_rect1, R_rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
+        K1, zero_dist, K2, zero_dist, size, R_rel, t_rel, flags=cv2.CALIB_ZERO_DISPARITY, alpha=0.8
+    )
+
+    if float(np.asarray(P2)[0, 3]) > 0.0:
+        im1, im2 = im2, im1
+        cam1, cam2 = cam2, cam1
+        K1, K2 = K2, K1
+        R1 = cam1["R"]
+        t1 = cam1["t"].reshape(3, 1)
+        R2 = cam2["R"]
+        t2 = cam2["t"].reshape(3, 1)
+        R_rel = R2 @ R1.T
+        t_rel = t2 - R_rel @ t1
+        R_rect1, R_rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
+            K1, zero_dist, K2, zero_dist, size, R_rel, t_rel, flags=cv2.CALIB_ZERO_DISPARITY, alpha=0.8
+        )
+
+    return (
+        np.asarray(im1),
+        np.asarray(im2),
+        cam1,
+        K1,
+        K2,
+        np.asarray(R_rect1, dtype=np.float64),
+        np.asarray(R_rect2, dtype=np.float64),
+        np.asarray(P1, dtype=np.float64),
+        np.asarray(P2, dtype=np.float64),
+        np.asarray(Q, dtype=np.float64),
+    )
+
+
 class CPUDenseService:
     """Computes dense multi-view stereo point clouds on CPU using OpenCV StereoSGBM."""
 
@@ -156,8 +221,8 @@ class CPUDenseService:
             return None
 
         txt_dir = dense_workspace_dir / "sparse_txt"
-        colmap_service.export_model_to_txt(sparse_bin_dir, txt_dir)
-        if not (txt_dir / "images.txt").exists() or not (txt_dir / "points3D.txt").exists():
+        exported_ok = colmap_service.export_model_to_txt(sparse_bin_dir, txt_dir)
+        if not exported_ok or not (txt_dir / "images.txt").exists() or not (txt_dir / "points3D.txt").exists():
             return None
 
         cameras, images, sparse_pts, sparse_cols = _load_undistorted_colmap_txt(txt_dir)
@@ -183,8 +248,9 @@ class CPUDenseService:
         all_pts = [sparse_pts]
         all_cols = [sparse_cols]
         pairs_fused = 0
+        zero_dist = np.zeros(4, dtype=np.float64)
 
-        for ref_name, src_name in pairs:
+        for idx, (ref_name, src_name) in enumerate(pairs):
             if cancel_check and cancel_check():
                 raise InterruptedError("Reconstruction canceled by user.")
 
@@ -193,50 +259,49 @@ class CPUDenseService:
             if im1 is None or im2 is None:
                 continue
 
-            h0, w0 = im1.shape[:2]
-            scale_factor = min(1.0, float(max_stereo_dim) / float(max(h0, w0)))
-            w = max(64, int(w0 * scale_factor))
-            h = max(64, int(h0 * scale_factor))
-            im1_s = cv2.resize(im1, (w, h), interpolation=cv2.INTER_AREA) if scale_factor < 1.0 else im1
-            im2_s = cv2.resize(im2, (w, h), interpolation=cv2.INTER_AREA) if scale_factor < 1.0 else im2
+            h1_0, w1_0 = im1.shape[:2]
+            h2_0, w2_0 = im2.shape[:2]
+            scale_factor = min(1.0, float(max_stereo_dim) / float(max(h1_0, w1_0)))
+            w = max(64, int(w1_0 * scale_factor))
+            h = max(64, int(h1_0 * scale_factor))
+
+            im1_s = np.asarray(cv2.resize(im1, (w, h), interpolation=cv2.INTER_AREA)) if (w1_0, h1_0) != (w, h) else np.asarray(im1)
+            im2_s = np.asarray(cv2.resize(im2, (w, h), interpolation=cv2.INTER_AREA)) if (w2_0, h2_0) != (w, h) else np.asarray(im2)
 
             cam1 = images[ref_name]
             cam2 = images[src_name]
             K1 = cameras[cam1["cam_id"]][2].copy()
             K2 = cameras[cam2["cam_id"]][2].copy()
-            K1[:2] *= scale_factor
-            K2[:2] *= scale_factor
 
-            R1, t1 = cam1["R"], cam1["t"].reshape(3, 1)
-            R2, t2 = cam2["R"], cam2["t"].reshape(3, 1)
-            R_rel = R2 @ R1.T
-            t_rel = t2 - R_rel @ t1
+            # Independently scale intrinsics in case cameras have distinct source dimensions
+            K1[0, :] *= float(w) / float(max(w1_0, 1))
+            K1[1, :] *= float(h) / float(max(h1_0, 1))
+            K2[0, :] *= float(w) / float(max(w2_0, 1))
+            K2[1, :] *= float(h) / float(max(h2_0, 1))
 
-            R_rect1, R_rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
-                K1, None, K2, None, (w, h), R_rel, t_rel, flags=cv2.CALIB_ZERO_DISPARITY, alpha=0.8
+            del im1, im2
+
+            im1_s, im2_s, cam1, K1, K2, R_rect1, R_rect2, P1, P2, Q = _rectify_stereo_pair(
+                im1_s, im2_s, cam1, cam2, K1, K2, (w, h), zero_dist
             )
 
-            # Enforce standard left-to-right stereo orientation (positive disparity)
-            if P2[0, 3] > 0:
-                im1_s, im2_s = im2_s, im1_s
-                cam1, cam2 = cam2, cam1
-                K1, K2 = K2, K1
-                R1, t1 = cam1["R"], cam1["t"].reshape(3, 1)
-                R2, t2 = cam2["R"], cam2["t"].reshape(3, 1)
-                R_rel = R2 @ R1.T
-                t_rel = t2 - R_rel @ t1
-                R_rect1, R_rect2, P1, P2, Q, _, _ = cv2.stereoRectify(
-                    K1, None, K2, None, (w, h), R_rel, t_rel, flags=cv2.CALIB_ZERO_DISPARITY, alpha=0.8
-                )
+            R1 = cam1["R"]
+            t1 = cam1["t"].reshape(3, 1)
 
-            map1x, map1y = cv2.initUndistortRectifyMap(K1, None, R_rect1, P1, (w, h), cv2.CV_32FC1)
-            map2x, map2y = cv2.initUndistortRectifyMap(K2, None, R_rect2, P2, (w, h), cv2.CV_32FC1)
-            rect1 = cv2.remap(im1_s, map1x, map1y, cv2.INTER_LINEAR)
-            rect2 = cv2.remap(im2_s, map2x, map2y, cv2.INTER_LINEAR)
+            map1x, map1y = cv2.initUndistortRectifyMap(K1, zero_dist, R_rect1, P1, (w, h), cv2.CV_32FC1)
+            map2x, map2y = cv2.initUndistortRectifyMap(K2, zero_dist, R_rect2, P2, (w, h), cv2.CV_32FC1)
+            rect1 = np.asarray(cv2.remap(im1_s, map1x, map1y, cv2.INTER_LINEAR))
+            rect2 = np.asarray(cv2.remap(im2_s, map2x, map2y, cv2.INTER_LINEAR))
+            del im1_s, im2_s, map1x, map1y, map2x, map2y
 
             pts_rect1 = R_rect1 @ (R1 @ sparse_pts.T + t1)
             z_r = pts_rect1[2]
-            z_ok = z_r > 0.3
+            z_pos = z_r > 1e-4
+            median_depth = float(np.median(z_r[z_pos])) if np.any(z_pos) else 5.0
+            min_z = max(1e-3, median_depth * 0.05)
+            max_z = max(min_z * 10.0, median_depth * 5.0)
+
+            z_ok = z_r > min_z
             d_min, num_disp = 0, 128
             if np.any(z_ok):
                 u_r = P1[0, 0] * pts_rect1[0, z_ok] / z_r[z_ok] + P1[0, 2]
@@ -253,10 +318,12 @@ class CPUDenseService:
                     num_disp = min(num_disp, 256, ((w - d_min - 8) // 16) * 16)
 
             if num_disp < 16 or d_min + num_disp >= w - 5:
+                del rect1, rect2
                 continue
 
             g1 = cv2.cvtColor(rect1, cv2.COLOR_BGR2GRAY)
             g2 = cv2.cvtColor(rect2, cv2.COLOR_BGR2GRAY)
+            del rect2
 
             stereo = cv2.StereoSGBM.create(
                 minDisparity=d_min,
@@ -269,21 +336,30 @@ class CPUDenseService:
                 speckleWindowSize=100,
                 speckleRange=24
             )
-            disp = stereo.compute(g1, g2).astype(np.float32) / 16.0
-            valid = (disp > d_min + 1.0) & (disp < d_min + num_disp - 1)
+            disp = np.asarray(stereo.compute(g1, g2), dtype=np.float32) / 16.0
+
+            # Suppress textureless background wall noise via local gradient filter
+            gx = np.asarray(cv2.Sobel(g1, cv2.CV_32F, 1, 0, ksize=3), dtype=np.float32)
+            gy = np.asarray(cv2.Sobel(g1, cv2.CV_32F, 0, 1, ksize=3), dtype=np.float32)
+            textured = (np.abs(gx) + np.abs(gy)) >= 12.0
+            del g1, g2, gx, gy
+
+            valid = (disp > d_min + 1.0) & (disp < d_min + num_disp - 1) & textured
             if not np.any(valid):
+                del rect1, disp
                 continue
 
-            pts3d_rect = cv2.reprojectImageTo3D(disp, Q)
+            pts3d_rect = np.asarray(cv2.reprojectImageTo3D(disp, Q), dtype=np.float64)
             stride_mask = np.zeros_like(valid)
             stride_mask[::2, ::2] = True
             sel = valid & stride_mask
 
             p_rect = pts3d_rect[sel]
             cols_bgr = rect1[sel]
+            del rect1, disp, pts3d_rect
 
             norms = np.linalg.norm(p_rect, axis=1)
-            ok_d = np.isfinite(norms) & (norms > 0.05) & (norms < 150.0)
+            ok_d = np.isfinite(norms) & (norms > min_z) & (norms < max_z)
             p_rect = p_rect[ok_d]
             cols_bgr = cols_bgr[ok_d]
             if len(p_rect) == 0:
@@ -295,8 +371,11 @@ class CPUDenseService:
             in_box = np.all((X_world >= bbox_min) & (X_world <= bbox_max), axis=1)
             if np.any(in_box):
                 all_pts.append(X_world[in_box])
-                all_cols.append(cols_bgr[in_box][:, ::-1] / 255.0)
+                all_cols.append(cols_bgr[in_box][:, ::-1].astype(np.float64) / 255.0)
                 pairs_fused += 1
+
+            if idx % 10 == 9:
+                gc.collect()
 
         if pairs_fused == 0:
             return None
@@ -312,7 +391,8 @@ class CPUDenseService:
         pcd = pcd.voxel_down_sample(voxel_size=voxel_size)
 
         output_ply_path.parent.mkdir(parents=True, exist_ok=True)
-        o3d.io.write_point_cloud(str(output_ply_path), pcd, write_ascii=False)
+        o3d.io.write_point_cloud(output_ply_path, pcd, write_ascii=False)
+        gc.collect()
 
         return {
             "point_count": len(pcd.points),
