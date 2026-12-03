@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Share2
 } from 'lucide-react';
-import { getProject, getProjectModels, getModelStats, getModelDownloadUrl } from '../api/client';
+import { getProject, getProjectModels, getModelStats, getModelDownloadUrl, resolveAssetUrl } from '../api/client';
 
 export default function MobileARViewer() {
   const { id } = useParams();
@@ -60,7 +60,7 @@ export default function MobileARViewer() {
           setGlbUrl(downloadUrl);
         } else {
           // Fallback to exports path
-          setGlbUrl(`/storage/projects/${id}/exports/model.glb`);
+          setGlbUrl(resolveAssetUrl(`/storage/projects/${id}/exports/model.glb`));
         }
       } catch (err) {
         console.error('AR Viewer load error:', err);

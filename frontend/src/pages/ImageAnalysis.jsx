@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   BarChart2
 } from 'lucide-react';
-import { getImageAnalysis, getProjectImages } from '../api/client';
+import { getImageAnalysis, getProjectImages, resolveAssetUrl } from '../api/client';
 import FeatureMatchViewer from '../components/FeatureMatchViewer';
 
 export default function ImageAnalysis() {
@@ -135,16 +135,16 @@ export default function ImageAnalysis() {
                 <tr key={img.id} className="hover:bg-zinc-900/40 transition-colors">
                   <td className="py-2.5 px-4 flex items-center space-x-3">
                     <img
-                      src={img.file_path}
+                      src={resolveAssetUrl(img.file_path)}
                       alt={img.filename}
                       className="w-7 h-7 rounded object-cover bg-black border border-zinc-800 shrink-0"
                     />
                     <span className="font-sans font-medium text-zinc-200 truncate max-w-[160px]">{img.filename}</span>
                   </td>
                   <td className="py-2.5 px-4 text-zinc-400">{img.width}x{img.height}</td>
-                  <td className="py-2.5 px-4 font-semibold text-zinc-200">{img.sharpness_score}</td>
-                  <td className="py-2.5 px-4 text-zinc-300">{img.brightness_score}</td>
-                  <td className="py-2.5 px-4 text-zinc-300">{img.contrast_score}</td>
+                  <td className="py-2.5 px-4 font-semibold text-zinc-200">{img.sharpness?.toFixed(1) ?? '—'}</td>
+                  <td className="py-2.5 px-4 text-zinc-300">{img.avg_brightness?.toFixed(1) ?? '—'}</td>
+                  <td className="py-2.5 px-4 text-zinc-300">{img.contrast?.toFixed(1) ?? '—'}</td>
                   <td className="py-2.5 px-4 text-blue-400 font-semibold">{img.keypoint_count?.toLocaleString() || '—'}</td>
                   <td className="py-2.5 px-4">
                     {img.is_blurry ? (

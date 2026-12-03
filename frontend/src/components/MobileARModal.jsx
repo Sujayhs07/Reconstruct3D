@@ -46,7 +46,7 @@ export default function MobileARModal({ isOpen, onClose, projectId, modelName = 
 
     const determineUrl = async () => {
       let host = window.location.hostname;
-      let port = window.location.port || '8000';
+      const port = window.location.port;
 
       try {
         const netRes = await getNetworkInfo();
@@ -62,7 +62,8 @@ export default function MobileARModal({ isOpen, onClose, projectId, modelName = 
       }
 
       const protocol = window.location.protocol;
-      const targetUrl = `${protocol}//${host}:${port}/ar/${projectId}`;
+      const portPart = port ? `:${port}` : '';
+      const targetUrl = `${protocol}//${host}${portPart}/ar/${projectId}`;
       setArUrl(targetUrl);
 
       try {

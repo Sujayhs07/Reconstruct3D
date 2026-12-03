@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { GitCompare, Cpu, AlertCircle } from 'lucide-react';
-import { runFeatureMatch } from '../api/client';
+import { runFeatureMatch, resolveAssetUrl } from '../api/client';
 
 export default function FeatureMatchViewer({ projectId, images = [], onMatchGenerated }) {
   const [selectedImg1, setSelectedImg1] = useState(images[0]?.id || '');
@@ -111,21 +111,24 @@ export default function FeatureMatchViewer({ projectId, images = [], onMatchGene
         <div className="space-y-4 pt-1">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
             <div className="p-3 bg-zinc-950 border border-zinc-800/80 rounded-lg">
-              <span className="text-zinc-500 block text-[10px] uppercase">Image 1 Keypoints</span>
-              <span className="text-zinc-200 font-bold">{matchResult.keypoints_image1?.toLocaleString()}</span>
+              <span className="text-zinc-500 block text-[10px] uppercase">View 1</span>
+              <span className="text-zinc-200 font-bold truncate block">{matchResult.image1_name || '—'}</span>
             </div>
             <div className="p-3 bg-zinc-950 border border-zinc-800/80 rounded-lg">
-              <span className="text-zinc-500 block text-[10px] uppercase">Image 2 Keypoints</span>
-              <span className="text-zinc-200 font-bold">{matchResult.keypoints_image2?.toLocaleString()}</span>
+              <span className="text-zinc-500 block text-[10px] uppercase">View 2</span>
+              <span className="text-zinc-200 font-bold truncate block">{matchResult.image2_name || '—'}</span>
             </div>
             <div className="p-3 bg-zinc-950 border border-zinc-800/80 rounded-lg">
-              <span className="text-zinc-500 block text-[10px] uppercase">Raw KNN Matches</span>
-              <span className="text-zinc-400 font-bold">{matchResult.raw_matches?.toLocaleString()}</span>
+              <span className="text-zinc-500 block text-[10px] uppercase">Lowe Ratio Matches</span>
+              <span className="text-zinc-300 font-bold">{matchResult.total_matches?.toLocaleString() ?? 0}</span>
             </div>
             <div className="p-3 bg-zinc-950 border border-zinc-800/80 rounded-lg">
               <span className="text-zinc-500 block text-[10px] uppercase">RANSAC Inliers</span>
               <span className="text-emerald-400 font-bold text-sm">
-                {matchResult.inlier_matches?.toLocaleString()} ({matchResult.inlier_ratio_pct}%)
+                {matchResult.inlier_matches?.toLocaleString() ?? 0} (
+                {matchResult.total_matches > 0
+                  ? Math.round((matchResult.inlier_matches / matchResult.total_matches) * 100)
+                  : 0}%)
               </span>
             </div>
           </div>
@@ -137,7 +140,7 @@ export default function FeatureMatchViewer({ projectId, images = [], onMatchGene
               </span>
               <div className="rounded-lg overflow-hidden border border-zinc-800 bg-black">
                 <img
-                  src={matchResult.visualization_path}
+                  src={resolveAssetUrl(matchResult.visualization_path)}
                   alt="SIFT Epipolar Inlier Matches"
                   className="w-full object-contain max-h-[440px]"
                 />

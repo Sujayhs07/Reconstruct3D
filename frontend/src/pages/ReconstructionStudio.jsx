@@ -238,8 +238,23 @@ export default function ReconstructionStudio() {
           {/* Vertical Stepper List */}
           <div className="space-y-3 pt-1">
             {PIPELINE_STAGES.map((stg, idx) => {
-              const isStageDone = isCompleted || (isRunning && idx < 3);
-              const isStageActive = isRunning && idx === 3;
+              const stageMap = {
+                initialization: 0,
+                preprocessing: 0,
+                cloud_hf_generation: 3,
+                local_reconstruction: 3,
+                feature_extraction: 1,
+                feature_matching: 2,
+                sparse_sfm: 3,
+                dense_mvs: 4,
+                point_cloud_cleaning: 4,
+                surface_reconstruction: 5,
+                mesh_export: 5,
+                completed: PIPELINE_STAGES.length
+              };
+              const activeIdx = stageMap[statusData.active_stage] ?? 0;
+              const isStageDone = isCompleted || (isRunning && idx < activeIdx);
+              const isStageActive = isRunning && idx === activeIdx;
 
               return (
                 <div

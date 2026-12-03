@@ -14,21 +14,23 @@ To solve this:
 3. PRAGMA synchronous = NORMAL optimizes disk I/O while maintaining crash safety in WAL mode.
 """
 
+from typing import Any, Dict, Generator
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from backend.config import settings
 
 # SQLite configuration with thread safety and 30s busy timeout for concurrent workers
-connect_args = {"check_same_thread": False}
+connect_args: Dict[str, Any] = {}
 if settings.DATABASE_URL.startswith("sqlite"):
-    connect_args["timeout"] = 30.0
+    connect_args = {"check_same_thread": False, "timeout": 30.0}
 
 engine = create_engine(
     settings.DATABASE_URL,
-    connect_args=connect_args
+    connect_args=connect_args,
+    pool_pre_ping=True
 )
 
-# Enable SQLite Write-Ahead Logging (WAL) for concurrent read/write isolation
+# Enable SQLite Write-Ahead Logging (WAL) and foreign keys for concurrent read/write safety
 if settings.DATABASE_URL.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def set_sqlite_pragma(dbapi_connection, connection_record):
@@ -36,10 +38,12 @@ if settings.DATABASE_URL.startswith("sqlite"):
         Executes PRAGMAs on every raw SQLite connection:
         - WAL mode enables multi-reader, single-writer concurrent access.
         - NORMAL synchronous reduces disk fsync overhead without risking corruption.
+        - foreign_keys=ON enforces relational integrity and ON DELETE CASCADE.
         """
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 
 # SessionLocal is the factory for creating independent database sessions per request
@@ -49,7 +53,7 @@ class Base(DeclarativeBase):
     """Declarative base class for all SQLAlchemy ORM models."""
     pass
 
-def get_db():
+def get_db() -> Generator[Session, None, None]:
     """
     FastAPI dependency injection provider.
     Yields a scoped database session and guarantees clean closure after the HTTP request finishes.

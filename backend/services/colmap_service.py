@@ -29,23 +29,26 @@ class ColmapService:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
             creationflags=creation_flags
         )
 
         try:
-            for line in iter(process.stdout.readline, ""):
-                if cancel_check and cancel_check():
-                    process.terminate()
-                    if log_callback:
-                        log_callback("COLMAP process canceled by user.", "WARNING")
-                    return -1
+            if process.stdout is not None:
+                for line in iter(process.stdout.readline, ""):
+                    if cancel_check and cancel_check():
+                        process.terminate()
+                        if log_callback:
+                            log_callback("COLMAP process canceled by user.", "WARNING")
+                        return -1
 
-                line_str = line.strip()
-                if line_str and log_callback:
-                    log_callback(line_str, "INFO")
+                    line_str = line.strip()
+                    if line_str and log_callback:
+                        log_callback(line_str, "INFO")
 
-            process.stdout.close()
+                process.stdout.close()
             return_code = process.wait()
             return return_code
         except Exception as e:
@@ -118,7 +121,7 @@ class ColmapService:
         log_callback: Optional[Callable[[str, str], None]] = None
     ) -> bool:
         """Converts COLMAP binary/text model to PLY point cloud"""
-        os.makedirs(os.path.dirname(output_ply_path), exist_ok=True)
+        Path(output_ply_path).parent.mkdir(parents=True, exist_ok=True)
         args = [
             "model_converter",
             "--input_path", str(input_model_dir),
@@ -247,7 +250,7 @@ class ColmapService:
         cancel_check: Optional[Callable[[], bool]] = None
     ) -> bool:
         """Runs COLMAP stereo_fusion to assemble dense fused point cloud"""
-        os.makedirs(os.path.dirname(output_ply_path), exist_ok=True)
+        Path(output_ply_path).parent.mkdir(parents=True, exist_ok=True)
         args = [
             "stereo_fusion",
             "--workspace_path", str(dense_workspace_dir),

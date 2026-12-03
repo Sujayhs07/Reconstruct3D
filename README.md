@@ -38,8 +38,8 @@
 **Reconstruct3D** transforms collections of 2D photographs into solid, textured, and interactive 3D digital models. Built with a dual-engine architecture, it caters both to resource-constrained environments (such as free-tier cloud containers and low-spec laptops) and high-fidelity photogrammetry workflows:
 
 1. **Local Pure-CPU Visual Hull Engine**: Synthesizes watertight 3D models and point clouds using multi-view silhouette analysis, adaptive CLAHE contrast, and direct UV texture projection in seconds with zero external dependencies.
-2. **Cloud AI 3D Engine**: Integrates Hugging Face open-source spaces (TripoSR / Image-to-3D) and Meshy.ai to synthesize production-ready PBR textured 3D meshes from photographs.
-3. **Traditional Photogrammetry Pipeline**: Full Structure-from-Motion (SfM), Multi-View Stereo (MVS), and Poisson Surface Reconstruction using COLMAP and Open3D.
+2. **Free Cloud AI 3D Engine**: Integrates 100% free open-source Hugging Face Spaces (`tencent/Hunyuan3D-2`, `frogleo/Image-to-3D`, and `VAST-AI/TripoSG`) to synthesize textured 3D GLB meshes from 1–6 photographs with zero paid credits.
+3. **Traditional Photogrammetry Pipeline**: Full Structure-from-Motion (SfM), Multi-View Stereo (COLMAP CUDA PatchMatch or automatic pure-CPU OpenCV StereoSGBM fallback via `CPUDenseService`), Open3D outlier cleaning, and Screened Poisson Surface Reconstruction.
 
 ---
 
@@ -95,11 +95,11 @@
 │            ┌────────────────────────────────────────────────┴──┐       │
 │            ▼                                                   ▼       │
 │  ┌───────────────────────┐                           ┌───────────────┐ │
-│  │   Local 3D Engine     │                           │   Cloud AI    │ │
-│  │  (Visual Hull / CPU)  │                           │  (TripoSR /   │ │
-│  │  • CLAHE Enhancement  │                           │   Meshy.ai)   │ │
-│  │  • Radial Slicing     │                           └───────┬───────┘ │
-│  │  • UV Texture Baking  │                                   │         │
+│  │   Local 3D Engine     │                           │  Free Cloud AI  │ │
+│  │  (Visual Hull / CPU   │                           │  (Hunyuan3D-2 / │ │
+│  │   & COLMAP/Stereo)    │                           │   TripoSG / HF) │ │
+│  │  • CLAHE & SIFT       │                           └───────┬───────┘ │
+│  │  • CPU Dense SGBM     │                                   │         │
 │  └──────────┬────────────┘                                   │         │
 │             │                                                │         │
 │             └───────────────────────┬────────────────────────┘         │
@@ -134,7 +134,8 @@ E:\Cgip_Project\
 │   ├── services/                   # Business logic and processing engines
 │   │   ├── cv_service.py           # SIFT, Laplacian variance & RANSAC matching
 │   │   ├── local_3d_engine.py      # Pure-CPU visual hull & UV texture generator
-│   │   ├── cloud_3d_service.py     # TripoSR & Meshy.ai cloud 3D integrations
+│   │   ├── cloud_3d_service.py     # Free Hugging Face 3D Spaces integration
+│   │   ├── cpu_dense_service.py    # Pure-CPU StereoSGBM dense MVS fallback
 │   │   ├── gemini_service.py       # Gemini Vision visual grounding & cropping
 │   │   ├── open3d_service.py       # Point cloud filtering & Poisson meshing
 │   │   ├── colmap_service.py       # COLMAP CLI wrapper (SfM / MVS runner)
@@ -181,9 +182,11 @@ E:\Cgip_Project\
 │       └── <project_id>/
 │           ├── source_images/      # Uploaded camera photographs
 │           ├── processed_images/   # Resized/denoised working copies
-│           ├── matches/            # Pairwise epipolar feature match images
-│           ├── models/             # Reconstructed 3D artifacts (PLY, GLB)
-│           └── camera_poses.json   # Extracted camera projection matrices
+│           ├── feature_analysis/   # Pairwise epipolar feature match images
+│           ├── colmap/             # COLMAP database, sparse & dense workspaces
+│           ├── point_clouds/       # Reconstructed PLY clouds (sparse, dense, cleaned)
+│           ├── meshes/             # Reconstructed Poisson surface meshes
+│           └── exports/            # Standard 3D export assets (GLB, OBJ, PLY)
 │
 ├── tests/                          # Automated backend test suite
 │   ├── test_api.py                 # REST endpoint & status verification tests
@@ -206,7 +209,7 @@ E:\Cgip_Project\
 | **Database & ORM** | [SQLAlchemy 2.0](https://www.sqlalchemy.org/), [SQLite](https://www.sqlite.org/) with WAL mode |
 | **Computer Vision** | [OpenCV](https://opencv.org/) (SIFT, Laplacian, RANSAC, CLAHE), [NumPy](https://numpy.org/) |
 | **3D Geometry & Meshing** | [Open3D](http://www.open3d.org/), [Trimesh](https://trimesh.org/), [COLMAP](https://colmap.github.io/) |
-| **Cloud AI 3D Engines** | [Meshy.ai](https://www.meshy.ai/) API, [Hugging Face](https://huggingface.co/) Spaces (TripoSR), [Google Gemini Vision](https://ai.google.dev/) |
+| **Cloud AI 3D Engines** | [Hugging Face Spaces](https://huggingface.co/) (`tencent/Hunyuan3D-2`, `frogleo/Image-to-3D`, `VAST-AI/TripoSG` — 100% Free), [Google Gemini Vision](https://ai.google.dev/) |
 | **Frontend Framework** | [React 19](https://react.dev/), [Vite](https://vitejs.dev/) |
 | **3D WebGL Rendering** | [Three.js](https://threejs.org/), [@react-three/fiber](https://docs.pmnd.rs/react-three-fiber), [@react-three/drei](https://github.com/pmndrs/drei) |
 | **Mobile AR & QR** | [@google/model-viewer](https://modelviewer.dev/), [qrcode](https://www.npmjs.com/package/qrcode) |
@@ -309,7 +312,7 @@ You can deploy both the FastAPI backend and compiled React SPA on a single Rende
      ```
 3. **Environment Variables**:
    - `PORT`: `10000` (Render sets this automatically)
-   - *(Optional)* `MESHY_API_KEY`: Your Meshy.ai API key for high-res cloud 3D generation.
+   - *(Optional)* `HF_TOKEN`: Free Hugging Face Read token to increase ZeroGPU quota on 3D Spaces.
    - *(Optional)* `GEMINI_API_KEY`: Your Google Gemini API key for smart visual grounding.
 
 Render will build both the frontend and backend, serving the entire application from a single URL!
@@ -363,11 +366,11 @@ The frontend client dynamically uses `VITE_API_BASE_URL` and converts `https://`
 
 | Variable | Default | Description |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./storage/reconstruct3d.db` | SQLAlchemy connection string |
+| `DATABASE_URL` | `sqlite:///./data/reconstruct3d.db` | SQLAlchemy connection string |
 | `STORAGE_DIR` | `./storage` | Directory where uploaded images & models are stored |
-| `COLMAP_PATH` | `colmap` | Path to COLMAP binary |
+| `COLMAP_PATH` | `colmap` | Path to COLMAP binary (`tools/colmap/COLMAP.bat` if present) |
 | `MAX_IMAGE_UPLOAD_SIZE_MB` | `50` | Maximum file size per individual photo |
-| `MESHY_API_KEY` | `""` | Optional Meshy.ai API key for cloud 3D generation |
+| `HF_TOKEN` | `""` | Optional free Hugging Face token for higher ZeroGPU quota |
 | `GEMINI_API_KEY` | `""` | Optional Gemini API key for visual object detection |
 | `VITE_API_BASE_URL` | `"/api"` | Frontend API URL override for split deployments |
 

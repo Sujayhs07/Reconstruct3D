@@ -1,13 +1,13 @@
 import os
 from pathlib import Path
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models import Project, ReconstructionArtifact
 from backend.schemas import ReconstructionArtifactResponse
-from backend.services.file_service import init_project_directories, get_relative_url
+from backend.services.file_service import init_project_directories
 from backend.services.open3d_service import Open3DService
 
 router = APIRouter(prefix="/api/projects/{project_id}/models", tags=["3d_models"])
@@ -24,10 +24,6 @@ def list_models_and_pointclouds(project_id: str, db: Session = Depends(get_db)):
         .order_by(ReconstructionArtifact.created_at.desc())
         .all()
     )
-
-    # Convert absolute paths to relative web URLs for response
-    for art in artifacts:
-        art.file_path = get_relative_url(art.file_path)
 
     return artifacts
 
@@ -69,7 +65,9 @@ def get_model_geometry_stats(project_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Project not found")
 
     dirs = init_project_directories(project_id)
-    mesh_path = dirs["meshes"] / "reconstructed_mesh.ply"
+    mesh_path = dirs["exports"] / "model.ply"
+    if not mesh_path.exists():
+        mesh_path = dirs["meshes"] / "reconstructed_mesh.ply"
     pcd_path = dirs["point_clouds"] / "cleaned_points.ply"
     if not pcd_path.exists():
         pcd_path = dirs["point_clouds"] / "sparse_points.ply"
@@ -88,5 +86,6 @@ def get_model_geometry_stats(project_id: str, db: Session = Depends(get_db)):
         "mesh_vertices": project.mesh_vertex_count,
         "mesh_triangles": project.mesh_triangle_count,
         "registered_images": project.registered_image_count,
+        "has_mesh": mesh_path.exists(),
         "point_cloud_stats": pcd_stats
     }

@@ -1,12 +1,34 @@
 from typing import Dict, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from backend.config import settings
 from backend.database import get_db
 from backend.models import Project, ProjectImage
-from backend.services.file_service import get_project_dir, SAFE_PROJECT_ID_REGEX
+from backend.services.file_service import get_project_dir, init_project_directories, SAFE_PROJECT_ID_REGEX
 from backend.services.gemini_service import GeminiVisionService
 
 router = APIRouter(prefix="/api/projects/{project_id}/analysis", tags=["analysis"])
+
+def _get_or_restore_project(project_id: str, db: Session) -> Project:
+    project = db.query(Project).filter(Project.id == project_id).first()
+    if project:
+        return project
+    if SAFE_PROJECT_ID_REGEX.match(project_id) and project_id not in {".", ".."}:
+        target_dir = settings.PROJECTS_DIR / project_id
+        if target_dir.exists():
+            dirs = init_project_directories(project_id)
+            n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+            project = Project(
+                id=project_id,
+                name=f"Project {project_id[:8]}",
+                status="ready" if n_imgs > 0 else "created",
+                image_count=n_imgs
+            )
+            db.add(project)
+            db.commit()
+            db.refresh(project)
+            return project
+    raise HTTPException(status_code=404, detail="Project not found")
 
 @router.get("/coverage")
 def get_project_angle_coverage(project_id: str, db: Session = Depends(get_db)):
@@ -14,15 +36,7 @@ def get_project_angle_coverage(project_id: str, db: Session = Depends(get_db)):
     Analyzes multi-view image set using Gemini Vision to assess 360° coverage,
     identify missing angles, and generate capture instructions.
     """
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        if SAFE_PROJECT_ID_REGEX.match(project_id) and project_id not in {".", ".."}:
-            project = Project(id=project_id, name=f"Project {project_id[:8]}", status="created")
-            db.add(project)
-            db.commit()
-            db.refresh(project)
-        else:
-            raise HTTPException(status_code=404, detail="Project not found")
+    _get_or_restore_project(project_id, db)
 
     p_dir = get_project_dir(project_id)
     source_dir = p_dir / "source_images"
@@ -32,15 +46,7 @@ def get_project_angle_coverage(project_id: str, db: Session = Depends(get_db)):
 
 @router.get("")
 def get_project_image_analysis(project_id: str, db: Session = Depends(get_db)):
-    project = db.query(Project).filter(Project.id == project_id).first()
-    if not project:
-        if SAFE_PROJECT_ID_REGEX.match(project_id) and project_id not in {".", ".."}:
-            project = Project(id=project_id, name=f"Project {project_id[:8]}", status="created")
-            db.add(project)
-            db.commit()
-            db.refresh(project)
-        else:
-            raise HTTPException(status_code=404, detail="Project not found")
+    _get_or_restore_project(project_id, db)
 
     images = db.query(ProjectImage).filter(ProjectImage.project_id == project_id).all()
     if not images:

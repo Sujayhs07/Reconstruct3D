@@ -77,7 +77,7 @@ class Open3DService:
             except Exception:
                 pass
 
-        os.makedirs(os.path.dirname(output_cleaned_path), exist_ok=True)
+        Path(output_cleaned_path).parent.mkdir(parents=True, exist_ok=True)
         o3d.io.write_point_cloud(str(output_cleaned_path), cleaned_pcd, write_ascii=False)
 
         stats = Open3DService.get_point_cloud_stats(cleaned_pcd)
@@ -133,16 +133,17 @@ class Open3DService:
         raw_triangle_count = len(mesh.triangles)
 
         # Quadric decimation mesh simplification
-        if target_triangles and raw_triangle_count > target_triangles:
+        if target_triangles and raw_triangle_count > target_triangles and not mesh.is_empty():
             mesh = mesh.simplify_quadric_decimation(target_number_of_triangles=target_triangles)
 
-        mesh.remove_degenerate_triangles()
-        mesh.remove_duplicated_triangles()
-        mesh.remove_duplicated_vertices()
-        mesh.remove_non_manifold_edges()
-        mesh.compute_vertex_normals()
+        if not mesh.is_empty():
+            mesh.remove_degenerate_triangles()
+            mesh.remove_duplicated_triangles()
+            mesh.remove_duplicated_vertices()
+            mesh.remove_non_manifold_edges()
+            mesh.compute_vertex_normals()
 
-        os.makedirs(os.path.dirname(output_mesh_path), exist_ok=True)
+        Path(output_mesh_path).parent.mkdir(parents=True, exist_ok=True)
         o3d.io.write_triangle_mesh(str(output_mesh_path), mesh, write_ascii=False)
 
         bbox = mesh.get_axis_aligned_bounding_box()

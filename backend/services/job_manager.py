@@ -11,8 +11,9 @@ from backend.models import Project, ReconstructionLog, ReconstructionArtifact
 from backend.config import settings
 from backend.services.cv_service import CVService
 from backend.services.colmap_service import ColmapService
+from backend.services.cpu_dense_service import CPUDenseService
 from backend.services.open3d_service import Open3DService
-from backend.services.cloud_3d_service import HFTripoSRService, Meshy3DService
+from backend.services.cloud_3d_service import HFTripoSRService
 from backend.services.local_3d_engine import Local3DEngine
 from backend.services.file_service import init_project_directories
 import trimesh
@@ -225,8 +226,8 @@ class JobManager:
             finally:
                 db_clean.close()
 
-            # Reset intermediate working directories so deleted images or prior models don't leak into new run
-            for dir_key in ["processed_images", "colmap_sparse", "colmap_dense"]:
+            # Reset intermediate and export directories so deleted images or prior models don't leak into new run
+            for dir_key in ["processed_images", "colmap_sparse", "colmap_dense", "point_clouds", "meshes", "exports"]:
                 if dirs[dir_key].exists():
                     shutil.rmtree(dirs[dir_key], ignore_errors=True)
                 dirs[dir_key].mkdir(parents=True, exist_ok=True)
@@ -251,18 +252,17 @@ class JobManager:
 
             # Unified Pipeline Logic:
             # For 1 to 6 photos (e.g. webcam or upload of single objects like bottles, cups, shoes):
-            # 1) Hugging Face Free TripoSR Space (100% Free, zero credits)
-            # 2) Meshy.ai Studio Cloud (200 Free monthly credits)
-            # 3) Local Offline 3D Engine on 16-core Intel CPU (100% offline, guaranteed)
+            # 1) 100% Free Hugging Face Spaces (Hunyuan3D-2, Image-to-3D, TripoSG)
+            # 2) Local Offline 3D Engine on CPU (100% offline, zero cost)
             if len(source_images) <= 6:
                 log_cb(f"Smart 3D Object Pipeline active for {len(source_images)} input photograph(s).", "INFO")
                 glb_path = dirs["exports"] / "model.glb"
                 ai_result = None
 
-                # --- STEP 1: Hugging Face Spaces (TripoSR / Free Cloud AI) ---
+                # --- STEP 1: 100% Free Hugging Face Spaces ---
                 current_stage = "cloud_hf_generation"
                 self.update_project_status(project_id, active_stage="cloud_hf_generation", stage_progress=0.25)
-                log_cb("[Cloud AI 1/2] Connecting to Free Hugging Face TripoSR Space (0 cost, no credits needed)...", "INFO")
+                log_cb("[Cloud AI] Connecting to Free Hugging Face 3D Spaces (0 cost, no paid credits)...", "INFO")
 
                 try:
                     ai_result = HFTripoSRService.generate_3d(
@@ -275,51 +275,36 @@ class JobManager:
                     log_cb(f"Hugging Face Space notice: {str(hf_err)[:80]}", "WARNING")
                     ai_result = None
 
-                # --- STEP 2: Meshy.ai Studio Cloud (200 Free Credits) ---
-                if not ai_result and not (cancel_check and cancel_check()):
-                    meshy_key = Meshy3DService.get_api_key()
-                    if meshy_key:
-                        current_stage = "cloud_meshy_generation"
-                        self.update_project_status(project_id, active_stage="cloud_meshy_generation", stage_progress=0.40)
-                        log_cb("[Cloud AI 2/2] Shifting to Meshy.ai Studio (200 Free Credits)...", "INFO")
-                        try:
-                            ai_result = Meshy3DService.generate_3d(
-                                image_paths=source_images,
-                                output_glb_path=glb_path,
-                                log_callback=log_cb,
-                                cancel_check=cancel_check
-                            )
-                        except Exception as meshy_err:
-                            log_cb(f"Meshy.ai notice: {str(meshy_err)[:80]}", "WARNING")
-                            ai_result = None
-                    else:
-                        log_cb("[Cloud AI 2/2] Meshy.ai key not configured or free credits empty.", "INFO")
-
-                # If either Cloud AI provider succeeded
+                # If Free Cloud AI provider succeeded
                 if ai_result:
-                    provider_name = "Hugging Face Spaces (TripoSR)" if ai_result.get("source") == "huggingface_triposr" else ("Meshy.ai Studio" if ai_result.get("source") == "meshy_ai" else "Cloud AI")
+                    provider_name = f"Hugging Face Spaces ({ai_result.get('space', '3D AI')})"
                     log_cb(f"3D mesh synthesized successfully via {provider_name}! Converting formats...", "INFO")
+                    obj_path = dirs["exports"] / "model.obj"
+                    ply_path = dirs["exports"] / "model.ply"
+                    sparse_pcd = dirs["point_clouds"] / "sparse_points.ply"
+                    cleaned_pcd = dirs["point_clouds"] / "cleaned_points.ply"
+                    v_count = 0
+                    f_count = 0
                     try:
                         tm = trimesh.load(str(glb_path), file_type="glb")
-                        obj_path = dirs["exports"] / "model.obj"
-                        ply_path = dirs["exports"] / "model.ply"
                         if isinstance(tm, trimesh.Scene):
                             tm = tm.dump(concatenate=True)
                         tm.export(str(obj_path), file_type="obj")
                         tm.export(str(ply_path), file_type="ply")
                         v_count = len(tm.vertices)
                         f_count = len(tm.faces)
-                    except Exception:
-                        v_count = 5000
-                        f_count = 10000
-
-                    sparse_pcd = dirs["point_clouds"] / "sparse_points.ply"
-                    shutil.copy2(ply_path, sparse_pcd)
+                    except Exception as conv_err:
+                        log_cb(f"GLB conversion warning: {str(conv_err)[:100]}", "WARNING")
 
                     self._save_artifact(project_id, "model_mesh", str(glb_path), "model.glb", "glb", vertex_count=v_count, triangle_count=f_count)
-                    self._save_artifact(project_id, "model_mesh", str(obj_path), "model.obj", "obj", vertex_count=v_count, triangle_count=f_count)
-                    self._save_artifact(project_id, "model_mesh", str(ply_path), "model.ply", "ply", vertex_count=v_count, triangle_count=f_count)
-                    self._save_artifact(project_id, "sparse_points", str(sparse_pcd), "sparse_points.ply", "ply", point_count=v_count)
+                    if obj_path.exists():
+                        self._save_artifact(project_id, "model_mesh", str(obj_path), "model.obj", "obj", vertex_count=v_count, triangle_count=f_count)
+                    if ply_path.exists():
+                        self._save_artifact(project_id, "model_mesh", str(ply_path), "model.ply", "ply", vertex_count=v_count, triangle_count=f_count)
+                        shutil.copy2(ply_path, sparse_pcd)
+                        shutil.copy2(ply_path, cleaned_pcd)
+                        self._save_artifact(project_id, "sparse_points", str(sparse_pcd), "sparse_points.ply", "ply", point_count=v_count)
+                        self._save_artifact(project_id, "cleaned_points", str(cleaned_pcd), "cleaned_points.ply", "ply", point_count=v_count)
 
                     self.update_project_status(
                         project_id,
@@ -335,8 +320,8 @@ class JobManager:
                     log_cb(f"3D Reconstruction completed successfully using {provider_name}!", "INFO")
                     return
                 else:
-                    # --- STEP 3: 100% Offline Local Engine (16-core Intel CPU) ---
-                    log_cb("[Offline Fallback 3/3] Cloud APIs exhausted/unavailable. Running 100% Offline Local Engine (16-core Intel CPU)...", "INFO")
+                    # --- STEP 2: 100% Offline Local Engine ---
+                    log_cb("[Offline Fallback] Cloud AI Spaces unavailable/busy. Running 100% Offline Local Engine...", "INFO")
                     current_stage = "local_reconstruction"
                     self.update_project_status(project_id, active_stage="local_reconstruction", stage_progress=0.45)
 
@@ -451,6 +436,7 @@ class JobManager:
                 self._save_artifact(project_id, "model_mesh", local_res["obj_path"], "model.obj", "obj", vertex_count=v_cnt, triangle_count=f_cnt)
                 self._save_artifact(project_id, "model_mesh", local_res["ply_path"], "model.ply", "ply", vertex_count=v_cnt, triangle_count=f_cnt)
                 self._save_artifact(project_id, "sparse_points", local_res["sparse_pcd_path"], "sparse_points.ply", "ply", point_count=v_cnt)
+                self._save_artifact(project_id, "cleaned_points", local_res["cleaned_pcd_path"], "cleaned_points.ply", "ply", point_count=v_cnt)
                 self.update_project_status(
                     project_id,
                     status="completed",
@@ -559,7 +545,21 @@ class JobManager:
                         else:
                             log_cb("Stereo fusion produced no dense point cloud; falling back to sparse point cloud.", "WARNING")
                     else:
-                        log_cb("Dense PatchMatchStereo unavailable (requires CUDA GPU); falling back to sparse point cloud for cleaning & meshing.", "WARNING")
+                        log_cb("Dense PatchMatchStereo requires CUDA GPU; running CPU Dense Stereo MVS fallback...", "INFO")
+                        fused_ply = dirs["point_clouds"] / "dense_fused.ply"
+                        cpu_dense_res = CPUDenseService.run_cpu_stereo_fusion(
+                            dense_workspace_dir=dense_dir,
+                            output_ply_path=fused_ply,
+                            colmap_service=colmap_service,
+                            log_callback=log_cb,
+                            cancel_check=cancel_check
+                        )
+                        if cpu_dense_res and fused_ply.exists():
+                            dense_ply_path = fused_ply
+                            dense_count = cpu_dense_res["point_count"]
+                            log_cb(f"CPU Dense Stereo succeeded: {dense_count} dense points fused across {cpu_dense_res['pairs_processed']} pairs.")
+                        else:
+                            log_cb("CPU Dense Stereo produced no additional points; falling back to sparse point cloud.", "WARNING")
                 else:
                     log_cb("Image undistortion failed; falling back to sparse point cloud.", "WARNING")
 

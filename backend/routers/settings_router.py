@@ -1,13 +1,11 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional
 from backend.config import settings, load_dynamic_settings, save_dynamic_settings
-from backend.services.cloud_3d_service import Meshy3DService, HFTripoSRService
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
 class SettingsUpdateRequest(BaseModel):
-    meshy_api_key: Optional[str] = None
     hf_token: Optional[str] = None
     gemini_api_key: Optional[str] = None
     engine_preference: Optional[str] = None
@@ -19,14 +17,10 @@ class SettingsUpdateRequest(BaseModel):
 @router.get("")
 def get_settings():
     dyn = load_dynamic_settings()
-    meshy_key = dyn.get("meshy_api_key") or settings.MESHY_API_KEY or ""
     hf_tok = dyn.get("hf_token") or settings.HF_TOKEN or ""
     gemini_key = dyn.get("gemini_api_key") or settings.GEMINI_API_KEY or ""
-    masked_meshy = f"{meshy_key[:4]}...{meshy_key[-4:]}" if len(meshy_key) >= 8 else ("****" if meshy_key else "")
     masked_gemini = f"{gemini_key[:4]}...{gemini_key[-4:]}" if len(gemini_key) >= 8 else ("****" if gemini_key else "")
     return {
-        "meshy_api_key_configured": bool(meshy_key),
-        "meshy_api_key_masked": masked_meshy,
         "hf_token_configured": bool(hf_tok),
         "gemini_api_key_configured": bool(gemini_key),
         "gemini_api_key_masked": masked_gemini,
@@ -35,19 +29,13 @@ def get_settings():
         "max_ram_mb": dyn.get("max_ram_mb", "8192"),
         "sift_features": dyn.get("sift_features", 2048),
         "poisson_depth": dyn.get("poisson_depth", 9),
-        "free_cloud_engine": "Hugging Face Spaces (TripoSR / Free)",
-        "monthly_cloud_engine": "Meshy.ai (200 Free Credits/mo)",
-        "offline_engine": "16-core Intel CPU Offline Engine (100% Free)"
+        "free_cloud_engine": "Hugging Face Spaces (Hunyuan3D-2 / Image-to-3D / TripoSG - 100% Free)",
+        "offline_engine": "Local CPU Engine (COLMAP + CPU Dense MVS + Open3D - 100% Free)"
     }
 
 @router.post("")
 def update_settings(req: SettingsUpdateRequest):
     updates = {}
-    if req.meshy_api_key is not None:
-        key_clean = req.meshy_api_key.strip()
-        updates["meshy_api_key"] = key_clean
-        settings.MESHY_API_KEY = key_clean
-
     if req.hf_token is not None:
         tok_clean = req.hf_token.strip()
         updates["hf_token"] = tok_clean
@@ -76,12 +64,7 @@ def update_settings(req: SettingsUpdateRequest):
     saved = save_dynamic_settings(updates)
     return {
         "message": "Settings updated successfully",
-        "meshy_api_key_configured": bool(saved.get("meshy_api_key")),
         "hf_token_configured": bool(saved.get("hf_token")),
         "gemini_api_key_configured": bool(saved.get("gemini_api_key")),
         "engine_preference": saved.get("engine_preference", "auto")
     }
-
-@router.post("/test-meshy")
-def test_meshy_balance():
-    return Meshy3DService.get_balance()

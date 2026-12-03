@@ -10,7 +10,7 @@ import {
 import DropzoneUpload from '../components/DropzoneUpload';
 import WebcamCapture from '../components/WebcamCapture';
 import CoverageRadar from '../components/CoverageRadar';
-import { getProjectImages, deleteImage } from '../api/client';
+import { getProjectImages, deleteImage, resolveAssetUrl } from '../api/client';
 
 export default function ImageAcquisition() {
   const { id } = useParams();
@@ -135,7 +135,7 @@ export default function ImageAcquisition() {
                 className="group relative rounded-lg overflow-hidden border border-zinc-800 bg-zinc-950 aspect-square flex flex-col justify-between"
               >
                 <img
-                  src={img.file_path}
+                  src={resolveAssetUrl(img.file_path)}
                   alt={img.filename}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                 />

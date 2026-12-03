@@ -11,7 +11,7 @@ import {
   QrCode,
   Smartphone
 } from 'lucide-react';
-import { getProjectModels, getModelStats, getModelDownloadUrl } from '../api/client';
+import { getProjectModels, getModelStats, getModelDownloadUrl, resolveAssetUrl } from '../api/client';
 import Viewer3D from '../components/Viewer3D';
 import MobileARModal from '../components/MobileARModal';
 
@@ -120,7 +120,7 @@ export default function ModelViewerPage() {
 
       {/* 3D Viewer Cockpit */}
       <Viewer3D
-        modelUrl={selectedArtifact?.file_path}
+        modelUrl={resolveAssetUrl(selectedArtifact?.file_path)}
         format={selectedArtifact?.format || 'ply'}
         isPointCloud={isPointCloud}
         modelName={selectedArtifact?.filename || 'Reconstructed_Model'}

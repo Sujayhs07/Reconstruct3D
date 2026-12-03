@@ -28,7 +28,6 @@ from backend.config import settings
 from backend.services.cv_service import CVService
 from backend.services.file_service import (
     init_project_directories,
-    calculate_file_hash,
     is_allowed_file,
     get_relative_url,
     SAFE_PROJECT_ID_REGEX
@@ -205,18 +204,22 @@ def get_project_images(project_id: str, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         if SAFE_PROJECT_ID_REGEX.match(project_id) and project_id not in {".", ".."}:
-            project = Project(
-                id=project_id,
-                name=f"Project {project_id[:8]}",
-                description="Active photogrammetry project",
-                status="created",
-                active_stage="idle"
-            )
-            db.add(project)
-            db.commit()
-            db.refresh(project)
-            init_project_directories(project_id)
-        else:
+            target_dir = settings.PROJECTS_DIR / project_id
+            if target_dir.exists():
+                dirs = init_project_directories(project_id)
+                n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+                project = Project(
+                    id=project_id,
+                    name=f"Project {project_id[:8]}",
+                    description="Active photogrammetry project",
+                    status="ready" if n_imgs > 0 else "created",
+                    image_count=n_imgs,
+                    active_stage="idle"
+                )
+                db.add(project)
+                db.commit()
+                db.refresh(project)
+        if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
     images = db.query(ProjectImage).filter(ProjectImage.project_id == project_id).order_by(ProjectImage.uploaded_at.asc()).all()

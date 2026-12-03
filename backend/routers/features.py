@@ -26,10 +26,10 @@ def match_project_features(
     if len(images) < 2:
         raise HTTPException(status_code=400, detail="Feature matching requires at least 2 images.")
 
-    # Select target images
+    # Select target images (prevent self-matching identical image IDs)
     img1 = None
     img2 = None
-    if req.image1_id and req.image2_id:
+    if req.image1_id and req.image2_id and req.image1_id != req.image2_id:
         img1 = next((i for i in images if i.id == req.image1_id), None)
         img2 = next((i for i in images if i.id == req.image2_id), None)
     if not img1 or not img2:

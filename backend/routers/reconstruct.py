@@ -1,8 +1,9 @@
 import json
 from pathlib import Path
 from typing import List, Dict, Any
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
+from backend.config import settings
 from backend.database import get_db
 from backend.models import Project, ReconstructionLog
 from backend.schemas import ReconstructionStartRequest, ReconstructionLogResponse
@@ -22,8 +23,13 @@ def start_reconstruction(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
 
-    if project.image_count < 2:
-        raise HTTPException(status_code=400, detail="Reconstruction requires at least 2 images.")
+    if project.image_count < 1:
+        dirs = init_project_directories(project_id)
+        disk_count = len([p for p in dirs["source_images"].glob("*.*") if p.is_file()]) if dirs["source_images"].exists() else 0
+        if disk_count < 1:
+            raise HTTPException(status_code=400, detail="Reconstruction requires at least 1 image.")
+        project.image_count = disk_count
+        db.commit()
 
     if job_manager.is_running(project_id):
         raise HTTPException(status_code=409, detail="Reconstruction is already running for this project.")
@@ -58,11 +64,20 @@ def get_reconstruction_status(project_id: str, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         if SAFE_PROJECT_ID_REGEX.match(project_id) and project_id not in {".", ".."}:
-            project = Project(id=project_id, name=f"Project {project_id[:8]}", status="created")
-            db.add(project)
-            db.commit()
-            db.refresh(project)
-        else:
+            target_dir = settings.PROJECTS_DIR / project_id
+            if target_dir.exists():
+                dirs = init_project_directories(project_id)
+                n_imgs = len(list(dirs["source_images"].glob("*.*"))) if dirs["source_images"].exists() else 0
+                project = Project(
+                    id=project_id,
+                    name=f"Project {project_id[:8]}",
+                    status="ready" if n_imgs > 0 else "created",
+                    image_count=n_imgs
+                )
+                db.add(project)
+                db.commit()
+                db.refresh(project)
+        if not project:
             raise HTTPException(status_code=404, detail="Project not found")
 
     is_running = job_manager.is_running(project_id)
@@ -85,7 +100,7 @@ def get_reconstruction_status(project_id: str, db: Session = Depends(get_db)):
 @router.get("/logs", response_model=List[ReconstructionLogResponse])
 def get_reconstruction_logs(
     project_id: str,
-    limit: int = 200,
+    limit: int = Query(default=200, ge=1, le=2000),
     db: Session = Depends(get_db)
 ):
     project = db.query(Project).filter(Project.id == project_id).first()

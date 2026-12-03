@@ -10,11 +10,11 @@ from backend.config import settings, load_dynamic_settings, BASE_DIR
 
 class GeminiVisionService:
     """
-    AI Vision Agent powered by Google Gemini (Gemini 1.5 Flash).
+    AI Vision Agent powered by Google Gemini (Gemini 2.5 Flash).
     Performs visual grounding (bounding box detection), viewpoint angle estimation,
     360° photogrammetry coverage assessment, and smart object isolation.
     """
-    API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent"
+    API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
     @classmethod
     def get_api_key(cls) -> Optional[str]:
@@ -95,7 +95,7 @@ class GeminiVisionService:
 
             prompt_text = (
                 "You are an expert Computer Vision and 3D Photogrammetry AI Agent.\n"
-                f"Analyze the {len(valid_parts)} provided image(s) of a physical object intended for 3D reconstruction.\n\n"
+                f"Analyze the {len(contents_parts)} provided image(s) of a physical object intended for 3D reconstruction.\n\n"
                 "Tasks:\n"
                 "1. Identify the primary physical object in the foreground (e.g. 'Tata Copper Water Bottle', 'Ceramic Coffee Mug', 'Running Shoe').\n"
                 "2. For EACH image (in order, index 0 to N-1):\n"
@@ -131,7 +131,7 @@ class GeminiVisionService:
                 '    }\n'
                 '  ],\n'
                 '  "summary_feedback": "string",\n'
-                '  "provider": "gemini-1.5-flash"\n'
+                '  "provider": "gemini-2.5-flash"\n'
                 "}"
             )
             contents_parts.append({"text": prompt_text})
@@ -150,14 +150,20 @@ class GeminiVisionService:
                     data = resp.json()
                     candidates = data.get("candidates", [])
                     if candidates:
-                        text_resp = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "")
-                        parsed = json.loads(text_resp)
-                        parsed["provider"] = "gemini-1.5-flash"
-                        # Ensure standard keys exist
-                        cls._normalize_coverage_data(parsed, valid_paths)
-                        return parsed
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        text_resp = parts[0].get("text", "") if parts else ""
+                        text_resp = text_resp.strip()
+                        if text_resp.startswith("```"):
+                            text_resp = text_resp.strip("`")
+                            if text_resp.startswith("json"):
+                                text_resp = text_resp[4:].strip()
+                        if text_resp:
+                            parsed = json.loads(text_resp)
+                            parsed["provider"] = "gemini-2.5-flash"
+                            cls._normalize_coverage_data(parsed, valid_paths)
+                            return parsed
 
-        except Exception as e:
+        except Exception:
             pass
 
         # Fallback to local heuristic if Gemini API fails or times out

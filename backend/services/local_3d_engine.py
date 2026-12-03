@@ -182,7 +182,7 @@ class Local3DEngine:
         loaded_images = []
         profiles = []
 
-        for idx, p in enumerate(image_paths[:4]):
+        for idx, p in enumerate(image_paths[:6]):
             img = cv2.imread(str(p))
             if img is not None:
                 enhanced = cls.enhance_image(img)
@@ -262,7 +262,7 @@ class Local3DEngine:
                 img_x = max(0, min(t_w - 1, img_x))
 
                 b, g, r_col = target_img[img_y, img_x]
-                colors.append([r_col / 255.0, g / 255.0, b / 255.0])
+                colors.append([float(r_col) / 255.0, float(g) / 255.0, float(b) / 255.0])
 
         # Bottom cap center vertex
         bottom_center_idx = len(vertices)

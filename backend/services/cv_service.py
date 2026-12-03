@@ -35,6 +35,8 @@ class CVService:
         Memory-optimized for cloud deployment with 512MB RAM cap (Render free tier).
         """
         if isinstance(image_input, (bytes, bytearray)):
+            if len(image_input) == 0:
+                raise ValueError(f"Failed to decode empty image payload: {filename}.")
             np_arr = np.frombuffer(image_input, np.uint8)
             img = cv2.imdecode(np_arr, cv2.IMREAD_COLOR)
             file_size = len(image_input)
@@ -69,7 +71,7 @@ class CVService:
         contrast = float(np.std(gray))
 
         # 3. Sharpness using Laplacian variance with CV_32F to save memory
-        laplacian = cv2.Laplacian(gray, cv2.CV_32F)
+        laplacian = np.asarray(cv2.Laplacian(gray, cv2.CV_32F), dtype=np.float32)
         sharpness = float(laplacian.var())
         del gray, laplacian
         gc.collect()
@@ -122,7 +124,7 @@ class CVService:
         h, w = img.shape[:2]
         new_w, new_h = w, h
 
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
         # Preserve original pixels without lossy re-compression if no resize or denoise is required
         if max(h, w) <= max_dimension and not apply_denoise:
@@ -136,15 +138,18 @@ class CVService:
         # Resize if dimensions exceed max_dimension
         if max(h, w) > max_dimension:
             scale = max_dimension / float(max(h, w))
-            new_w = int(w * scale)
-            new_h = int(h * scale)
+            new_w = max(1, int(w * scale))
+            new_h = max(1, int(h * scale))
             img = cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
         if apply_denoise:
             # Mild 3x3 Gaussian smoothing to suppress sensor noise without degrading SIFT gradients
             img = cv2.GaussianBlur(img, (3, 3), 0.5)
 
-        cv2.imwrite(str(output_path), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if str(output_path).lower().endswith((".jpg", ".jpeg")):
+            cv2.imwrite(str(output_path), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
+        else:
+            cv2.imwrite(str(output_path), img)
 
         return {
             "processed_width": new_w,
@@ -157,7 +162,7 @@ class CVService:
         image_path: Path | str,
         n_features: int = 2000,
         max_dimension: Optional[int] = 1600
-    ) -> Tuple[list, np.ndarray, int]:
+    ) -> Tuple[list, Optional[np.ndarray], int]:
         """
         Extracts SIFT keypoints and descriptors using OpenCV SIFT detector.
         Memory-optimized: scales large images to max_dimension for efficient keypoint detection.
@@ -179,12 +184,12 @@ class CVService:
             gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
             del img
 
-        sift = cv2.SIFT_create(nfeatures=n_features)
+        sift = cv2.SIFT.create(nfeatures=n_features)
         keypoints, descriptors = sift.detectAndCompute(gray, None)
         del gray, sift
         gc.collect()
 
-        kp_list = keypoints if keypoints is not None else []
+        kp_list = list(keypoints) if keypoints is not None else []
         kp_count = len(kp_list)
         return kp_list, descriptors, kp_count
 
@@ -214,18 +219,18 @@ class CVService:
         h1, w1 = img1.shape[:2]
         if max(h1, w1) > max_dimension:
             scale1 = max_dimension / float(max(h1, w1))
-            img1 = cv2.resize(img1, (int(w1 * scale1), int(h1 * scale1)), interpolation=cv2.INTER_AREA)
+            img1 = cv2.resize(img1, (max(1, int(w1 * scale1)), max(1, int(h1 * scale1))), interpolation=cv2.INTER_AREA)
 
         h2, w2 = img2.shape[:2]
         if max(h2, w2) > max_dimension:
             scale2 = max_dimension / float(max(h2, w2))
-            img2 = cv2.resize(img2, (int(w2 * scale2), int(h2 * scale2)), interpolation=cv2.INTER_AREA)
+            img2 = cv2.resize(img2, (max(1, int(w2 * scale2)), max(1, int(h2 * scale2))), interpolation=cv2.INTER_AREA)
 
         gray1 = cv2.cvtColor(img1, cv2.COLOR_BGR2GRAY)
         gray2 = cv2.cvtColor(img2, cv2.COLOR_BGR2GRAY)
 
         # SIFT Keypoint & Descriptor Extraction
-        sift = cv2.SIFT_create(nfeatures=n_features)
+        sift = cv2.SIFT.create(nfeatures=n_features)
         kp1, des1 = sift.detectAndCompute(gray1, None)
         kp2, des2 = sift.detectAndCompute(gray2, None)
         del gray1, gray2, sift
@@ -257,10 +262,10 @@ class CVService:
 
         # Geometric Verification with RANSAC using Fundamental Matrix
         if len(good_matches) >= 8:
-            pts1 = np.float32([kp1[m.queryIdx].pt for m in good_matches]).reshape(-1, 1, 2)
-            pts2 = np.float32([kp2[m.trainIdx].pt for m in good_matches]).reshape(-1, 1, 2)
+            pts1 = np.asarray([kp1[m.queryIdx].pt for m in good_matches], dtype=np.float32).reshape(-1, 1, 2)
+            pts2 = np.asarray([kp2[m.trainIdx].pt for m in good_matches], dtype=np.float32).reshape(-1, 1, 2)
 
-            F, mask = cv2.findFundamentalMat(pts1, pts2, cv2.FM_RANSAC, ransac_threshold, 0.99)
+            _, mask = cv2.findFundamentalMat(pts1, pts2, cv2.FM_RANSAC, ransac_threshold, 0.99)
             if mask is not None:
                 inlier_mask = mask.ravel().tolist()
                 inlier_count = int(np.sum(mask))
@@ -270,17 +275,24 @@ class CVService:
         # Generate side-by-side match visualization
         matches_mask = inlier_mask if inlier_mask is not None else [1] * len(good_matches)
 
-        draw_params = dict(
-            matchColor=(0, 255, 0),       # Green for inlier matches
-            singlePointColor=(0, 0, 255),  # Red for non-matched keypoints
-            matchesMask=matches_mask,      # Draw verified inliers
-            flags=cv2.DrawMatchesFlags_DEFAULT
+        vis_img = cv2.drawMatches(
+            img1,
+            kp1,
+            img2,
+            kp2,
+            good_matches,
+            None,
+            matchColor=(0, 255, 0),
+            singlePointColor=(0, 0, 255),
+            matchesMask=matches_mask,  # type: ignore[arg-type]
+            flags=cv2.DrawMatchesFlags_DEFAULT,
         )
 
-        vis_img = cv2.drawMatches(img1, kp1, img2, kp2, good_matches, None, **draw_params)
-
-        os.makedirs(os.path.dirname(output_vis_path), exist_ok=True)
-        cv2.imwrite(str(output_vis_path), vis_img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        Path(output_vis_path).parent.mkdir(parents=True, exist_ok=True)
+        if str(output_vis_path).lower().endswith((".jpg", ".jpeg")):
+            cv2.imwrite(str(output_vis_path), vis_img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+        else:
+            cv2.imwrite(str(output_vis_path), vis_img)
         del img1, img2, vis_img
         gc.collect()
 

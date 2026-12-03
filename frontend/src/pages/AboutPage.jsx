@@ -57,7 +57,7 @@ export default function AboutPage() {
                   <span>3D Geometry Reconstruction (AI Cloud & Offline Local Engine)</span>
                 </div>
                 <p className="text-zinc-400 text-[11px] leading-relaxed pl-7">
-                  Synthesizes complete, watertight 3D models using Free Cloud AI (Hugging Face TripoSR & Meshy.ai) with automatic fallback to local multi-view visual hull silhouette carving and photo texture projection.
+                  Synthesizes complete, watertight 3D models using 100% Free Hugging Face 3D Spaces (Hunyuan3D-2, TripoSG, Image-to-3D) with automatic fallback to local multi-view visual hull silhouette carving and photo texture projection.
                 </p>
               </div>
 

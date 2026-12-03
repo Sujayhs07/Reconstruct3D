@@ -63,15 +63,29 @@ export const getReconstructionStatus = (projectId) => api.get(`/projects/${proje
 export const getReconstructionLogs = (projectId, limit = 200) => api.get(`/projects/${projectId}/logs?limit=${limit}`);
 export const getCameraPoses = (projectId) => api.get(`/projects/${projectId}/camera_poses`);
 
+// Resolve backend asset & download URLs for both unified and split Vercel+Render deployments
+export const resolveAssetUrl = (path) => {
+  if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
+    return path;
+  }
+  const customBase = import.meta.env.VITE_API_BASE_URL;
+  if (customBase && customBase.startsWith('http')) {
+    const origin = new URL(customBase).origin;
+    return `${origin}${path.startsWith('/') ? '' : '/'}${path}`;
+  }
+  return path;
+};
+
 // 3D Models & Point Clouds
 export const getProjectModels = (projectId) => api.get(`/projects/${projectId}/models`);
 export const getModelStats = (projectId) => api.get(`/projects/${projectId}/models/stats`);
-export const getModelDownloadUrl = (projectId, filename) => `/api/projects/${projectId}/models/download/${filename}`;
+export const getModelDownloadUrl = (projectId, filename) =>
+  resolveAssetUrl(`/api/projects/${projectId}/models/download/${filename}`);
 
 // Settings & AI Engine
 export const getAppSettings = () => api.get('/settings');
 export const updateAppSettings = (data) => api.post('/settings', data);
-export const testMeshyApiKey = () => api.post('/settings/test-meshy');
 
 // WebSocket URL
 export const getProjectWsUrl = (projectId) => {
