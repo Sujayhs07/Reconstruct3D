@@ -10,13 +10,27 @@ class ColmapService:
         self.colmap_path = colmap_path or settings.COLMAP_PATH
 
     @staticmethod
-    def _get_cpu_threads() -> str:
+    def _get_cpu_threads(max_auto: Optional[int] = None) -> str:
         raw = str(load_dynamic_settings().get("cpu_threads", "-1")).strip()
         try:
             val = int(raw)
-            return str(val) if val == -1 or val > 0 else "-1"
+            if val > 0:
+                return str(val)
         except ValueError:
-            return "-1"
+            pass
+        if max_auto is not None:
+            detected = os.cpu_count() or max_auto
+            return str(max(1, min(max_auto, detected)))
+        return "-1"
+
+    @staticmethod
+    def _get_sift_max_features() -> str:
+        raw = load_dynamic_settings().get("sift_features", 4096)
+        try:
+            val = int(raw)
+            return str(max(2048, min(8192, val)))
+        except (TypeError, ValueError):
+            return "4096"
 
     def _run_colmap_command(
         self,
@@ -88,17 +102,36 @@ class ColmapService:
         log_callback: Optional[Callable[[str, str], None]] = None,
         cancel_check: Optional[Callable[[], bool]] = None
     ) -> bool:
-        """Runs COLMAP feature_extractor on CPU (COLMAP 4.x compatible)"""
-        args = [
+        """Runs COLMAP feature_extractor on CPU (COLMAP 4.x compatible, RAM-safe)."""
+        threads = self._get_cpu_threads(max_auto=4)
+        max_features = self._get_sift_max_features()
+        base_args = [
             "feature_extractor",
             "--database_path", str(database_path),
             "--image_path", str(image_path),
             "--ImageReader.single_camera", "1",
             "--ImageReader.camera_model", "SIMPLE_RADIAL",
             "--FeatureExtraction.use_gpu", "0",
-            "--FeatureExtraction.num_threads", self._get_cpu_threads()
+            "--FeatureExtraction.max_image_size", "1600",
+            "--SiftExtraction.first_octave", "0",
+            "--SiftExtraction.max_num_features", max_features,
         ]
-        ret = self._run_colmap_command(args, log_callback, cancel_check)
+        ret = self._run_colmap_command(
+            base_args + ["--FeatureExtraction.num_threads", threads],
+            log_callback,
+            cancel_check,
+        )
+        if ret != 0 and not (cancel_check and cancel_check()) and threads not in ("1", "2"):
+            if log_callback:
+                log_callback(f"COLMAP feature_extractor exited ({ret}) with {threads} threads; retrying with 2 threads...", "WARNING")
+            db_file = Path(database_path)
+            if db_file.exists():
+                db_file.unlink()
+            ret = self._run_colmap_command(
+                base_args + ["--FeatureExtraction.num_threads", "2"],
+                log_callback,
+                cancel_check,
+            )
         return ret == 0
 
     def match_features(
@@ -112,7 +145,7 @@ class ColmapService:
             "exhaustive_matcher",
             "--database_path", str(database_path),
             "--FeatureMatching.use_gpu", "0",
-            "--FeatureMatching.num_threads", self._get_cpu_threads()
+            "--FeatureMatching.num_threads", self._get_cpu_threads(max_auto=8)
         ]
         ret = self._run_colmap_command(args, log_callback, cancel_check)
         return ret == 0
