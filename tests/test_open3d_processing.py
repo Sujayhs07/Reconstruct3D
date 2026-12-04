@@ -51,3 +51,24 @@ def test_point_cloud_and_mesh_processing(tmp_path: Path):
     assert Path(exported["obj"]).exists()
     assert Path(exported["glb"]).exists()
     assert Path(exported["glb"]).stat().st_size > 0
+
+def test_orient_point_cloud_upright_from_colmap_poses(tmp_path: Path):
+    # In COLMAP (OpenCV Y-down), sky/top points sit at negative Y for identity camera R=I
+    pts = np.array([
+        [0.0, -2.0, 5.0],   # top of object
+        [0.0,  2.0, 5.0],   # ground of object
+        [1.0,  0.0, 5.0],   # right side
+    ], dtype=np.float64)
+    pcd = o3d.geometry.PointCloud()
+    pcd.points = o3d.utility.Vector3dVector(pts)
+    ply_path = tmp_path / "colmap_ydown.ply"
+    o3d.io.write_point_cloud(ply_path, pcd)
+
+    poses = [{"rotation": [1.0, 0.0, 0.0, 0.0], "translation": [0.0, 0.0, 0.0]}]
+    assert Open3DService.orient_point_cloud_upright(ply_path, poses, center=True)
+
+    oriented = np.asarray(o3d.io.read_point_cloud(ply_path).points)
+    # Top point must now have higher +Y than ground point, and X ordering preserved
+    assert oriented[0, 1] > oriented[1, 1]
+    assert oriented[2, 0] > oriented[0, 0]
+    assert np.allclose(np.mean(oriented, axis=0), np.zeros(3), atol=1e-6)

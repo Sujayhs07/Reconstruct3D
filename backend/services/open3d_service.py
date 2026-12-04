@@ -3,9 +3,95 @@ import open3d as o3d
 import numpy as np
 import trimesh
 from pathlib import Path
-from typing import Dict, Any, Tuple, Optional
+from typing import Dict, Any, List, Tuple, Optional
 
 class Open3DService:
+    @staticmethod
+    def compute_upright_rotation(camera_poses: List[Dict[str, Any]]) -> np.ndarray:
+        """
+        Computes a 3x3 proper rotation matrix (det = +1) that aligns COLMAP's
+        OpenCV-convention world up direction (average camera -Y axis) to +Y up
+        for Three.js / WebGL / glTF viewers.
+        """
+        if not camera_poses:
+            return np.eye(3, dtype=np.float64)
+
+        up_vectors = []
+        for pose in camera_poses:
+            rot = pose.get("rotation")
+            if not rot or len(rot) != 4:
+                continue
+            q = np.asarray(rot, dtype=np.float64)
+            norm = np.linalg.norm(q)
+            if norm < 1e-12:
+                continue
+            qw, qx, qy, qz = q / norm
+            # Second row of R converts world -> camera Y_down; negate for camera UP in world space
+            row1 = np.array([
+                2.0 * (qx * qy + qw * qz),
+                1.0 - 2.0 * (qx * qx + qz * qz),
+                2.0 * (qy * qz - qw * qx),
+            ], dtype=np.float64)
+            up_vectors.append(-row1)
+
+        if not up_vectors:
+            return np.eye(3, dtype=np.float64)
+
+        mean_up = np.mean(up_vectors, axis=0)
+        up_norm = np.linalg.norm(mean_up)
+        if up_norm < 1e-8:
+            # Opposite orientations cancel out; fall back to standard OpenCV Y-down -> Y-up flip
+            return np.diag([1.0, -1.0, -1.0])
+        mean_up = mean_up / up_norm
+
+        target_up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+        dot = float(np.clip(np.dot(mean_up, target_up), -1.0, 1.0))
+
+        if dot > 0.999999:
+            return np.eye(3, dtype=np.float64)
+        if dot < -0.999999:
+            return np.diag([1.0, -1.0, -1.0])
+
+        v = np.cross(mean_up, target_up)
+        s = float(np.linalg.norm(v))
+        vx = np.array([
+            [0.0, -v[2], v[1]],
+            [v[2], 0.0, -v[0]],
+            [-v[1], v[0], 0.0],
+        ], dtype=np.float64)
+        return np.eye(3, dtype=np.float64) + vx + (vx @ vx) * ((1.0 - dot) / (s * s))
+
+    @staticmethod
+    def orient_point_cloud_upright(
+        pcd_path: Path | str,
+        camera_poses: List[Dict[str, Any]],
+        center: bool = True,
+    ) -> bool:
+        """
+        Rotates a COLMAP point cloud from OpenCV camera orientation into +Y-up
+        display coordinates and optionally centers it at the origin.
+        """
+        path = Path(pcd_path)
+        if not path.exists():
+            return False
+        pcd = o3d.io.read_point_cloud(path)
+        if pcd.is_empty():
+            return False
+
+        rot = Open3DService.compute_upright_rotation(camera_poses)
+        pts = np.asarray(pcd.points, dtype=np.float64)
+        pts = pts @ rot.T
+        if center and len(pts) > 0:
+            pts = pts - np.mean(pts, axis=0)
+        pcd.points = o3d.utility.Vector3dVector(pts)
+
+        if pcd.has_normals():
+            norms = np.asarray(pcd.normals, dtype=np.float64)
+            norms = norms @ rot.T
+            pcd.normals = o3d.utility.Vector3dVector(norms)
+
+        o3d.io.write_point_cloud(path, pcd, write_ascii=False)
+        return True
     @staticmethod
     def load_point_cloud(pcd_path: Path | str) -> o3d.geometry.PointCloud:
         pcd = o3d.io.read_point_cloud(Path(pcd_path))

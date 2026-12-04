@@ -446,10 +446,16 @@ class JobManager:
 
             reg_count = summary.get("registered_image_count", 0)
             sparse_count = summary.get("sparse_point_count", 0)
+            camera_poses = summary.get("camera_poses", [])
             if not ply_ok or not sparse_ply_path.exists() or sparse_count < 3:
                 log_cb("COLMAP sparse conversion yielded too few 3D points; falling back to Local Offline 3D Engine...", "WARNING")
                 self._complete_with_local_engine(project_id, dirs, source_images, log_cb, cancel_check)
                 return
+
+            # Align COLMAP OpenCV (Y-down) world points to Three.js / WebGL (+Y-up) orientation
+            if camera_poses:
+                Open3DService.orient_point_cloud_upright(sparse_ply_path, camera_poses, center=True)
+
             log_cb(f"Sparse reconstruction finished: {reg_count} registered images, {sparse_count} 3D sparse points.")
 
             self.update_project_status(
@@ -505,6 +511,8 @@ class JobManager:
                             cancel_check=cancel_check
                         )
                         if success_fusion and fused_ply.exists():
+                            if camera_poses:
+                                Open3DService.orient_point_cloud_upright(fused_ply, camera_poses, center=True)
                             dense_ply_path = fused_ply
                             pcd_stats = Open3DService.get_point_cloud_stats(Open3DService.load_point_cloud(dense_ply_path))
                             dense_count = pcd_stats["point_count"]
@@ -522,6 +530,8 @@ class JobManager:
                             cancel_check=cancel_check
                         )
                         if cpu_dense_res and fused_ply.exists():
+                            if camera_poses:
+                                Open3DService.orient_point_cloud_upright(fused_ply, camera_poses, center=True)
                             dense_ply_path = fused_ply
                             dense_count = cpu_dense_res["point_count"]
                             log_cb(f"CPU Dense Stereo succeeded: {dense_count} dense points fused across {cpu_dense_res['pairs_processed']} pairs.")

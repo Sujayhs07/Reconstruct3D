@@ -43,7 +43,8 @@ import {
   Move,
   Search,
   Focus,
-  Ruler
+  Ruler,
+  FlipVertical2
 } from 'lucide-react';
 
 function PLYModel({ url, isPointCloud, pointSize, wireframe, color, onLoaded }) {
@@ -363,6 +364,7 @@ export default function Viewer3D({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [resetTrigger, setResetTrigger] = useState(0);
   const [viewAngle, setViewAngle] = useState('perspective');
+  const [flipUpsideDown, setFlipUpsideDown] = useState(false);
   const [meshStats, setMeshStats] = useState({ vertexCount: 0, faceCount: 0 });
 
   const toggleFullscreen = () => {
@@ -453,6 +455,16 @@ export default function Viewer3D({
             }`}
           >
             <Focus className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            onClick={() => setFlipUpsideDown((prev) => !prev)}
+            title="Flip Model 180° (Invert Y-Up / Y-Down)"
+            className={`p-1.5 rounded transition-colors ${
+              flipUpsideDown ? 'bg-zinc-800 text-blue-400' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <FlipVertical2 className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -600,24 +612,26 @@ export default function Viewer3D({
           <directionalLight position={[-10, 10, -10]} intensity={lightIntensity * 0.4} />
 
           <Center>
-            {modelUrl ? (
-              format.toLowerCase() === 'glb' || format.toLowerCase() === 'gltf' ? (
-                <GLBModel url={modelUrl} wireframe={wireframe} onLoaded={setMeshStats} />
-              ) : format.toLowerCase() === 'obj' ? (
-                <OBJModel url={modelUrl} wireframe={wireframe} color={modelColor} onLoaded={setMeshStats} />
+            <group rotation={[flipUpsideDown ? Math.PI : 0, 0, 0]}>
+              {modelUrl ? (
+                format.toLowerCase() === 'glb' || format.toLowerCase() === 'gltf' ? (
+                  <GLBModel url={modelUrl} wireframe={wireframe} onLoaded={setMeshStats} />
+                ) : format.toLowerCase() === 'obj' ? (
+                  <OBJModel url={modelUrl} wireframe={wireframe} color={modelColor} onLoaded={setMeshStats} />
+                ) : (
+                  <PLYModel
+                    url={modelUrl}
+                    isPointCloud={isPointCloud}
+                    pointSize={pointSize}
+                    wireframe={wireframe}
+                    color={modelColor}
+                    onLoaded={setMeshStats}
+                  />
+                )
               ) : (
-                <PLYModel
-                  url={modelUrl}
-                  isPointCloud={isPointCloud}
-                  pointSize={pointSize}
-                  wireframe={wireframe}
-                  color={modelColor}
-                  onLoaded={setMeshStats}
-                />
-              )
-            ) : (
-              <ProceduralCADModel wireframe={wireframe} isPointCloud={isPointCloud} pointSize={pointSize} />
-            )}
+                <ProceduralCADModel wireframe={wireframe} isPointCloud={isPointCloud} pointSize={pointSize} />
+              )}
+            </group>
           </Center>
 
           {showGrid && (
