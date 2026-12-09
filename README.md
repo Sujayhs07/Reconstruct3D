@@ -24,9 +24,10 @@
   - [1. Backend Setup](#1-backend-setup)
   - [2. Frontend Setup](#2-frontend-setup)
   - [3. Running Tests](#3-running-tests)
-- [Deployment Guide (Render)](#deployment-guide-render)
-  - [Option A: Unified Full-Stack Service (Recommended)](#option-a-unified-full-stack-service-recommended)
-  - [Option B: Split Deployment (Vercel Frontend + Render Backend)](#option-b-split-deployment-vercel-frontend--render-backend)
+- [Deployment Guide (Docker & Render)](#deployment-guide-docker--render)
+  - [Option A: Docker Container (Recommended)](#option-a-docker-container-recommended)
+  - [Option B: Unified Render Web Service](#option-b-unified-render-web-service)
+  - [Option C: Split Deployment (Vercel Frontend + Render Backend)](#option-c-split-deployment-vercel-frontend--render-backend)
 - [API Reference](#api-reference)
 - [Configuration & Environment Variables](#configuration--environment-variables)
 - [License](#license)
@@ -292,9 +293,26 @@ npm run build --prefix frontend
 
 ---
 
-## Deployment Guide (Render)
+## Deployment Guide (Docker & Render)
 
-### Option A: Unified Full-Stack Service (Recommended)
+### Option A: Docker Container (Recommended)
+
+A multi-stage `Dockerfile` (Node 22 frontend build + Python 3.12 runtime with native `colmap`, OpenCV, and Open3D libraries) and `docker-compose.yml` are included:
+
+```bash
+# Build and start the full-stack container (port 8000)
+docker compose up --build -d
+
+# Or build and run directly with Docker CLI:
+docker build -t reconstruct3d:latest .
+docker run -d --name reconstruct3d -p 8000:8000 -v $(pwd)/data:/app/data -v $(pwd)/storage:/app/storage reconstruct3d:latest
+```
+
+Then open `http://localhost:8000` (health check: `http://localhost:8000/api/health`).
+
+---
+
+### Option B: Unified Render Web Service
 
 You can deploy both the FastAPI backend and compiled React SPA on a single Render Web Service. This eliminates cross-origin (CORS) complications and operates within Render's free tier.
 
@@ -319,7 +337,7 @@ Render will build both the frontend and backend, serving the entire application 
 
 ---
 
-### Option B: Split Deployment (Vercel Frontend + Render Backend)
+### Option C: Split Deployment (Vercel Frontend + Render Backend)
 
 If you prefer hosting the React frontend on **Vercel** and the FastAPI backend on **Render**:
 

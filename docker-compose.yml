@@ -1,0 +1,23 @@
+services:
+  reconstruct3d:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: reconstruct3d-app
+    ports:
+      - "8000:8000"
+    environment:
+      - PORT=8000
+      - QT_QPA_PLATFORM=offscreen
+      - HF_TOKEN=${HF_TOKEN:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+    volumes:
+      - ./data:/app/data
+      - ./storage:/app/storage
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s

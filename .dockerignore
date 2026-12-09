@@ -1,0 +1,44 @@
+# Version control & editor metadata
+.git/
+.gitignore
+.vscode/
+.agent/
+.agents/
+.gemini/
+.gsd/
+
+# Python virtual environments & caches
+.venv/
+backend/.venv/
+venv/
+env/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+
+# Frontend build & dependencies (built cleanly inside Stage 1)
+frontend/node_modules/
+frontend/dist/
+node_modules/
+
+# Local runtime data, secrets, reports, and Windows-only binaries
+data/
+storage/projects/*
+!storage/projects/.gitkeep
+report/
+tools/colmap/
+.env
+.env*.local
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.docx
+*.pdf
+*.bat
+tests/
+scripts/

@@ -77,6 +77,9 @@ function PLYModel({ url, isPointCloud, pointSize, wireframe, color, onLoaded }) 
           }
         }
         geo.center();
+        geo.computeBoundingBox();
+        const boxSize = geo.boundingBox ? geo.boundingBox.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1, 1);
+        const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z);
         setGeometry(geo);
         if (onLoaded) {
           onLoaded({
@@ -84,6 +87,7 @@ function PLYModel({ url, isPointCloud, pointSize, wireframe, color, onLoaded }) 
             faceCount: geo.index ? Math.round(geo.index.count / 3) : Math.round((geo.attributes.position?.count || 0) / 3),
             hasColors: !!geo.attributes.color,
             hasNormals: !!geo.attributes.normal,
+            maxDim,
           });
         }
       },
@@ -165,8 +169,11 @@ function GLBModel({ url, wireframe, onLoaded }) {
           }
         });
         setScene(gltf.scene);
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
         if (onLoaded) {
-          onLoaded({ vertexCount: vCount, faceCount: Math.round(fCount) });
+          onLoaded({ vertexCount: vCount, faceCount: Math.round(fCount), maxDim });
         }
       },
       undefined,
@@ -252,8 +259,11 @@ function OBJModel({ url, wireframe, color, onLoaded }) {
           }
         });
         setGroup(obj);
+        const box = new THREE.Box3().setFromObject(obj);
+        const size = box.getSize(new THREE.Vector3());
+        const maxDim = Math.max(size.x, size.y, size.z);
         if (onLoaded) {
-          onLoaded({ vertexCount: vCount, faceCount: Math.round(fCount) });
+          onLoaded({ vertexCount: vCount, faceCount: Math.round(fCount), maxDim });
         }
       },
       undefined,
@@ -365,7 +375,8 @@ export default function Viewer3D({
   const [resetTrigger, setResetTrigger] = useState(0);
   const [viewAngle, setViewAngle] = useState('perspective');
   const [flipUpsideDown, setFlipUpsideDown] = useState(false);
-  const [meshStats, setMeshStats] = useState({ vertexCount: 0, faceCount: 0 });
+  const [meshStats, setMeshStats] = useState({ vertexCount: 0, faceCount: 0, maxDim: 0 });
+  const autoScale = meshStats.maxDim > 0 ? 4.0 / meshStats.maxDim : 1;
 
   const toggleFullscreen = () => {
     if (!containerRef.current) return;
@@ -525,12 +536,12 @@ export default function Viewer3D({
 
       {/* 3. Top-Left 3D Orientation Cube Gizmo matching Image 4 */}
       <div className="absolute top-16 left-60 z-10 pointer-events-none hidden md:block">
-        <div className="w-14 h-14 rounded bg-zinc-900/80 border border-zinc-700/60 p-2 flex flex-col justify-between text-[9px] font-mono text-blue-400 shadow-md">
-          <div className="flex justify-between">
+        <div className="w-16 h-14 rounded bg-zinc-900/80 border border-zinc-700/60 p-2 flex flex-col justify-between text-[9px] font-mono text-blue-400 shadow-md">
+          <div className="flex justify-between gap-1.5">
             <span>TOP</span>
             <span>Z</span>
           </div>
-          <div className="flex justify-between text-[8px] text-zinc-500">
+          <div className="flex justify-between gap-1.5 text-[8px] text-zinc-500">
             <span>FRONT</span>
             <span>RIGHT</span>
           </div>
@@ -611,8 +622,8 @@ export default function Viewer3D({
           <directionalLight position={[10, 20, 15]} intensity={lightIntensity} />
           <directionalLight position={[-10, 10, -10]} intensity={lightIntensity * 0.4} />
 
-          <Center>
-            <group rotation={[flipUpsideDown ? Math.PI : 0, 0, 0]}>
+          <Center key={`${modelUrl || 'procedural'}-${format}-${autoScale}`}>
+            <group scale={autoScale} rotation={[flipUpsideDown ? Math.PI : 0, 0, 0]}>
               {modelUrl ? (
                 format.toLowerCase() === 'glb' || format.toLowerCase() === 'gltf' ? (
                   <GLBModel url={modelUrl} wireframe={wireframe} onLoaded={setMeshStats} />
