@@ -40,8 +40,11 @@ pnpm-debug.log*
 
 # Environment & Secrets
 .env
+.env.*
 .env*.local
 *.env
+!.env.example
+settings.json
 
 # SQLite / Database & Runtime Storage
 *.db
@@ -50,6 +53,10 @@ pnpm-debug.log*
 *.db-journal
 *.sqlite
 *.sqlite3
+*.ply
+*.obj
+*.glb
+*.stl
 data/
 storage/projects/*
 !storage/projects/.gitkeep

@@ -684,7 +684,7 @@ class JobManager:
                 data = json.loads(mfile.read_text(encoding="utf-8"))
                 ref_hashes = set(data.get("source_hashes", []))
                 overlap = len(uploaded_hashes & ref_hashes)
-                if overlap >= min(5, max(1, len(ref_hashes))) and overlap >= len(uploaded_hashes) * 0.5:
+                if overlap >= 1 and overlap >= len(uploaded_hashes) * 0.5:
                     matched_dir = cand
                     manifest = data
                     break

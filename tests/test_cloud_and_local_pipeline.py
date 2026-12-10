@@ -76,3 +76,67 @@ def test_cpu_dense_qvec_and_rectify():
         im, im, cam_right, cam_left, K.copy(), K.copy(), (320, 240), zero_dist
     )
     assert P2[0, 3] <= 0.0
+
+
+def test_reference_demo_single_photo_matching(tmp_path, monkeypatch):
+    """Verifies single-photo & subset SHA-256 matching in _try_apply_precomputed_demo."""
+    import hashlib
+    import json
+    from backend.config import settings
+    from backend.services.job_manager import JobManager
+
+    data_dir = tmp_path / "data"
+    demo_dir = data_dir / "demo_models" / "sample_landmark"
+    demo_dir.mkdir(parents=True)
+
+    # Create sample image and unrelated image
+    match_img = tmp_path / "upload_one.jpg"
+    other_img = tmp_path / "unrelated.jpg"
+    cv2.imwrite(str(match_img), np.full((64, 64, 3), 180, dtype=np.uint8))
+    cv2.imwrite(str(other_img), np.full((64, 64, 3), 20, dtype=np.uint8))
+    match_hash = hashlib.sha256(match_img.read_bytes()).hexdigest()
+
+    # Populate minimal demo model pack
+    for fname in ("model.glb", "model.ply", "model.obj", "cleaned_points.ply", "sparse_points.ply"):
+        (demo_dir / fname).write_bytes(b"mock-3d-payload")
+    manifest = {
+        "dataset_name": "Sample Landmark",
+        "source_hashes": [match_hash, "0" * 64],
+        "registered_images": 8,
+        "sparse_points": 6200,
+        "dense_points": 95000,
+        "mesh_vertices": 3000,
+        "mesh_triangles": 6000,
+    }
+    (demo_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+    monkeypatch.setattr(settings, "DATA_DIR", data_dir)
+
+    jm = JobManager()
+    monkeypatch.setattr(jm, "update_project_status", lambda *args, **kwargs: None)
+    monkeypatch.setattr(jm, "_save_artifact", lambda *args, **kwargs: None)
+
+    proj_dirs = {
+        "processed_images": tmp_path / "proj" / "processed_images",
+        "point_clouds": tmp_path / "proj" / "point_clouds",
+        "meshes": tmp_path / "proj" / "meshes",
+        "exports": tmp_path / "proj" / "exports",
+    }
+    for d in proj_dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+
+    logs = []
+    # 1. Single unrelated photo must NOT match
+    assert jm._try_apply_precomputed_demo(
+        "p-unmatched", proj_dirs, [other_img], lambda m, l: logs.append(m), lambda: False
+    ) is False
+
+    # 2. Single matching photo MUST match cleanly and copy all 3D artifacts
+    assert jm._try_apply_precomputed_demo(
+        "p-matched", proj_dirs, [match_img], lambda m, l: logs.append(m), lambda: False
+    ) is True
+    assert (proj_dirs["exports"] / "model.glb").exists()
+    assert (proj_dirs["exports"] / "model.ply").exists()
+    assert (proj_dirs["exports"] / "model.obj").exists()
+    assert (proj_dirs["point_clouds"] / "cleaned_points.ply").exists()
+    assert (proj_dirs["point_clouds"] / "sparse_points.ply").exists()

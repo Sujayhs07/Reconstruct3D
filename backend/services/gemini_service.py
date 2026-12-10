@@ -10,25 +10,37 @@ from backend.config import settings, load_dynamic_settings, BASE_DIR
 
 class GeminiVisionService:
     """
-    AI Vision Agent powered by Google Gemini (Gemini 2.5 Flash).
+    AI Vision Agent powered by Google Gemini (Gemini 3.5 Flash Lite with fallback).
     Performs visual grounding (bounding box detection), viewpoint angle estimation,
     360° photogrammetry coverage assessment, and smart object isolation.
     """
-    API_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    PRIMARY_MODEL = "gemini-3.5-flash-lite"
+    MODEL_CANDIDATES = (
+        "gemini-3.5-flash-lite",
+        "gemini-flash-lite-latest",
+        "gemini-3-flash-preview",
+    )
+    API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+    API_URL = f"{API_BASE_URL}/{PRIMARY_MODEL}:generateContent"
 
     @classmethod
     def get_api_key(cls) -> Optional[str]:
+        def _clean(raw: Optional[str]) -> Optional[str]:
+            if not raw:
+                return None
+            val = raw.strip().strip("\"'").strip()
+            return val or None
+
         # 1. Dynamic settings
         dyn = load_dynamic_settings()
-        if dyn.get("gemini_api_key"):
-            return dyn["gemini_api_key"].strip()
+        if _clean(dyn.get("gemini_api_key")):
+            return _clean(dyn.get("gemini_api_key"))
         # 2. Settings object
-        if getattr(settings, "GEMINI_API_KEY", None):
-            return settings.GEMINI_API_KEY.strip()
+        if _clean(getattr(settings, "GEMINI_API_KEY", None)):
+            return _clean(settings.GEMINI_API_KEY)
         # 3. OS environment
-        env_val = os.getenv("GEMINI_API_KEY")
-        if env_val:
-            return env_val.strip()
+        if _clean(os.getenv("GEMINI_API_KEY")):
+            return _clean(os.getenv("GEMINI_API_KEY"))
         # 4. Root .env file
         env_file = BASE_DIR / ".env"
         if env_file.exists():
@@ -36,7 +48,7 @@ class GeminiVisionService:
                 with open(env_file, "r", encoding="utf-8") as f:
                     for line in f:
                         if line.startswith("GEMINI_API_KEY="):
-                            val = line.split("=", 1)[1].strip()
+                            val = _clean(line.split("=", 1)[1])
                             if val:
                                 return val
             except Exception:
@@ -50,7 +62,7 @@ class GeminiVisionService:
     @classmethod
     def analyze_coverage_and_angles(cls, image_paths: List[Path]) -> Dict[str, Any]:
         """
-        Analyzes 1 to 6 images with Gemini 2.5 Flash to estimate:
+        Analyzes 1 to 6 images with active Gemini Flash models (3.5 Flash Lite default) to estimate:
         - Primary object name
         - Viewpoint angles (azimuth & elevation)
         - 2D Bounding box for smart cropping
@@ -135,7 +147,7 @@ class GeminiVisionService:
                 '    }\n'
                 '  ],\n'
                 '  "summary_feedback": "string",\n'
-                '  "provider": "gemini-2.5-flash"\n'
+                f'  "provider": "{cls.PRIMARY_MODEL}"\n'
                 "}"
             )
             contents_parts.append({"text": prompt_text})
@@ -149,11 +161,17 @@ class GeminiVisionService:
             }
 
             with httpx.Client(timeout=25.0) as client:
-                resp = client.post(f"{cls.API_URL}?key={api_key}", json=payload)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    candidates = data.get("candidates", [])
-                    if candidates:
+                for model_id in cls.MODEL_CANDIDATES:
+                    model_url = f"{cls.API_BASE_URL}/{model_id}:generateContent"
+                    try:
+                        resp = client.post(f"{model_url}?key={api_key}", json=payload)
+                    except Exception:
+                        continue
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        candidates = data.get("candidates", [])
+                        if not candidates:
+                            continue
                         parts = candidates[0].get("content", {}).get("parts", [])
                         text_resp = parts[0].get("text", "") if parts else ""
                         text_resp = text_resp.strip()
@@ -161,11 +179,17 @@ class GeminiVisionService:
                             text_resp = text_resp.strip("`")
                             if text_resp.startswith("json"):
                                 text_resp = text_resp[4:].strip()
-                        if text_resp:
-                            parsed = json.loads(text_resp)
-                            parsed["provider"] = "gemini-2.5-flash"
+                        if not text_resp:
+                            continue
+                        parsed = json.loads(text_resp)
+                        if isinstance(parsed, list):
+                            parsed = next((item for item in parsed if isinstance(item, dict)), None)
+                        if isinstance(parsed, dict):
+                            parsed["provider"] = model_id
                             cls._normalize_coverage_data(parsed, valid_paths)
                             return parsed
+                    elif resp.status_code not in (404, 429, 500, 502, 503, 504):
+                        break
 
         except Exception:
             pass
