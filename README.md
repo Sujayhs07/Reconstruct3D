@@ -15,6 +15,9 @@
 ## Table of Contents
 
 - [Overview](#overview)
+- [Why It Is Implemented](#why-it-is-implemented)
+- [Where It Is Used](#where-it-is-used)
+- [Applications](#applications)
 - [Key Features](#key-features)
 - [System Architecture](#system-architecture)
 - [Project Structure](#project-structure)
@@ -41,6 +44,44 @@
 1. **Local Pure-CPU Visual Hull Engine**: Synthesizes watertight 3D models and point clouds using multi-view silhouette analysis, adaptive CLAHE contrast, and direct UV texture projection in seconds with zero external dependencies.
 2. **Free Cloud AI 3D Engine**: Integrates 100% free open-source Hugging Face Spaces (`tencent/Hunyuan3D-2`, `frogleo/Image-to-3D`, and `VAST-AI/TripoSG`) to synthesize textured 3D GLB meshes from 1–6 photographs with zero paid credits.
 3. **Traditional Photogrammetry Pipeline**: Full Structure-from-Motion (SfM), Multi-View Stereo (COLMAP CUDA PatchMatch or automatic pure-CPU OpenCV StereoSGBM fallback via `CPUDenseService`), Open3D outlier cleaning, and Screened Poisson Surface Reconstruction.
+
+---
+
+## Why It Is Implemented
+
+Reconstruct3D is designed to make 3D surface scanning accessible on standard student laptops, classrooms, and lightweight cloud containers without dedicated GPUs or hardware scanners:
+
+1. **No Expensive LiDAR or Laser Rigs Needed**: Replaces specialized depth-sensing hardware with standard overlapping RGB camera photos from any phone or webcam.
+2. **Eliminates NVIDIA CUDA GPU Lock-In**: COLMAP's native PatchMatch dense step requires CUDA. Reconstruct3D automatically falls back to pure-CPU epipolar rectification and `StereoSGBM` dense matching (`CPUDenseService`) for multi-view scenes, plus a pure-CPU Visual Hull / free Cloud AI engine for 1–6 photo objects.
+3. **Early Input Screening Prevents Broken Calibrations**: Blurry, dark, low-resolution, or duplicated photos are flagged with Laplacian variance, illumination stats, and SHA-256 hashing *before* heavy SfM math runs.
+4. **Automatic Upright Orientation & 360° Closure**: Converts OpenCV camera poses (`-R[1, :]`) into WebGL `+Y-up` display coordinates so models never render upside down, and applies symmetric rear closure for complete 360° inspection.
+5. **Low-Memory Reliability (`8 GB` Laptops / `512 MB` Containers)**: Streams uploads in `64 KB` chunks, runs `CV_32F` downsampled OpenCV previews, and uses SQLite WAL concurrency (`database.py`) so UI requests never block behind background worker threads.
+
+---
+
+## Where It Is Used
+
+Each algorithm and engineering layer is wired to a dedicated module across the backend API and React WebGL studio:
+
+| Component / Technique | Why It Is Implemented | Where It Is Used |
+|---|---|---|
+| **SQLite WAL & Session Pool** | Prevents database locks during concurrent uploads, polling, and background reconstruction | `backend/database.py`, `backend/models.py` |
+| **64 KB Streaming & SHA-256** | Prevents RAM spikes on multi-photo uploads and skips duplicate frames | `backend/routers/images.py`, `backend/services/file_service.py` |
+| **Laplacian Blur & SIFT + RANSAC** | Detects out-of-focus/dark captures and verifies geometric keypoint correspondences | `backend/services/cv_service.py`, `frontend/src/pages/ImageAnalysis.jsx`, `frontend/src/components/FeatureMatchViewer.jsx` |
+| **COLMAP SfM + Pure-CPU StereoSGBM** | Calibrates camera poses and computes dense 3D depth on CPU-only laptops | `backend/services/colmap_service.py`, `backend/services/cpu_dense_service.py` |
+| **Visual Hull & Cloud AI 3D** | Fast 1–6 photo object meshing via CLAHE + Otsu silhouettes or free Hugging Face Spaces | `backend/services/local_3d_engine.py`, `backend/services/cloud_3d_service.py`, `backend/services/job_manager.py` |
+| **+Y Alignment & Poisson Meshing** | Orients clouds upright, removes outliers, and exports PLY/OBJ/GLB surfaces | `backend/services/open3d_service.py` |
+| **Interactive 3D Viewport & Mobile AR** | 60 FPS Three.js inspection, wireframe toggle, and LAN QR WebXR / Quick Look AR | `frontend/src/components/Viewer3D.jsx`, `frontend/src/components/MobileARModal.jsx`, `frontend/src/pages/ModelViewerPage.jsx` |
+
+---
+
+## Applications
+
+- **Digital Heritage & Architectural Preservation**: Digitize historical buildings, sculptures, monuments, and stone facades into archival `PLY`, `OBJ`, and `GLB` 3D assets from handheld multi-view photographs.
+- **Computer Graphics & Image Processing Education (`CSU502`)**: Serves as an interactive teaching platform demonstrating synthetic pinhole cameras, 2D/3D homogeneous transformations, GUI controls, Laplacian/Sobel edge filters, SIFT + RANSAC epipolar geometry, StereoSGBM disparity, and Poisson surface reconstruction.
+- **E-Commerce & Product Visualization**: Turn 1–6 product photos into interactive WebGL previews and zero-install smartphone AR experiences (`Google Scene Viewer` / `Apple Quick Look`).
+- **3D Prototyping, Animation & Game Workflows**: Export manifold-cleaned `.glb` and `.obj` geometry directly into Three.js, Blender, Unity, or Unreal Engine pipelines.
+- **Field Documentation on Everyday Hardware**: Run portable, containerized Docker or local offline reconstructions on standard CPU laptops without cloud GPU credits.
 
 ---
 
