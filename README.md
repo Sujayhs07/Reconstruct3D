@@ -51,7 +51,7 @@
 
 Reconstruct3D is designed to make 3D surface scanning accessible on standard student laptops, classrooms, and lightweight cloud containers without dedicated GPUs or hardware scanners:
 
-1. **No Expensive LiDAR or Laser Rigs Needed**: Replaces specialized depth-sensing hardware with standard overlapping RGB camera photos from any phone or webcam.
+1. **No Expensive LiDAR or Laser Rigs Needed**: Replaces specialized depth-sensing hardware with standard overlapping RGB photographs from any smartphone or digital camera.
 2. **Eliminates NVIDIA CUDA GPU Lock-In**: COLMAP's native PatchMatch dense step requires CUDA. Reconstruct3D automatically falls back to pure-CPU epipolar rectification and `StereoSGBM` dense matching (`CPUDenseService`) for multi-view scenes, plus a pure-CPU Visual Hull / free Cloud AI engine for 1–6 photo objects.
 3. **Early Input Screening Prevents Broken Calibrations**: Blurry, dark, low-resolution, or duplicated photos are flagged with Laplacian variance, illumination stats, and SHA-256 hashing *before* heavy SfM math runs.
 4. **Automatic Upright Orientation & 360° Closure**: Converts OpenCV camera poses (`-R[1, :]`) into WebGL `+Y-up` display coordinates so models never render upside down, and applies symmetric rear closure for complete 360° inspection.
@@ -202,8 +202,7 @@ E:\Cgip_Project\
 │   │   │   ├── TerminalLogs.jsx    # Live WebSocket execution terminal
 │   │   │   ├── Navbar.jsx          # Top navigation bar
 │   │   │   ├── Sidebar.jsx         # Project stage navigation sidebar
-│   │   │   ├── TempleHeroScene.jsx # 3D stylized temple canvas on Dashboard
-│   │   │   └── WebcamCapture.jsx   # Direct browser camera snapshot capture
+│   │   │   └── TempleHeroScene.jsx # 3D stylized temple canvas on Dashboard
 │   │   ├── pages/                  # Application views / routes
 │   │   │   ├── Dashboard.jsx       # Workspace summary, statistics & recent scans
 │   │   │   ├── NewProject.jsx      # Project creation form

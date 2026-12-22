@@ -1,24 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useOutletContext, useSearchParams, useNavigate } from 'react-router-dom';
+import { useParams, useOutletContext, useNavigate } from 'react-router-dom';
 import {
-  UploadCloud,
-  Camera,
   Trash2,
   ArrowRight,
   Image as ImageIcon
 } from 'lucide-react';
 import DropzoneUpload from '../components/DropzoneUpload';
-import WebcamCapture from '../components/WebcamCapture';
 import CoverageRadar from '../components/CoverageRadar';
 import { getProjectImages, deleteImage, resolveAssetUrl } from '../api/client';
 
 export default function ImageAcquisition() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { project, reloadProject } = useOutletContext();
-  const [searchParams] = useSearchParams();
+  const { reloadProject } = useOutletContext();
 
-  const [activeTab, setActiveTab] = useState(searchParams.get('method') === 'webcam' ? 'webcam' : 'upload');
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -55,46 +50,14 @@ export default function ImageAcquisition() {
 
   return (
     <div className="space-y-6 select-none">
-      {/* Acquisition Tabs */}
-      <div className="flex items-center space-x-2">
-        <button
-          onClick={() => setActiveTab('upload')}
-          className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-            activeTab === 'upload'
-              ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/60 shadow-sm'
-              : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border border-zinc-800'
-          }`}
-        >
-          <UploadCloud className="w-3.5 h-3.5" />
-          <span>Upload Image Files</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('webcam')}
-          className={`flex items-center space-x-2 px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-            activeTab === 'webcam'
-              ? 'bg-zinc-800 text-zinc-100 border border-zinc-700/60 shadow-sm'
-              : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border border-zinc-800'
-          }`}
-        >
-          <Camera className="w-3.5 h-3.5" />
-          <span>Live Camera Capture</span>
-        </button>
-      </div>
-
-      {/* Tab Content */}
-      {activeTab === 'upload' ? (
-        <DropzoneUpload projectId={id} onImagesUploaded={handleImagesAdded} />
-      ) : (
-        <WebcamCapture projectId={id} onImagesAdded={handleImagesAdded} />
-      )}
+      {/* Multi-Image File Upload */}
+      <DropzoneUpload projectId={id} onImagesUploaded={handleImagesAdded} />
 
       {/* 360° Angle Coverage Radar & Gemini Guidance */}
       {images.length > 0 && (
         <CoverageRadar
           projectId={id}
           imagesCount={images.length}
-          onCaptureRequested={() => setActiveTab('webcam')}
           onProceedToReconstruct={() => navigate(`/projects/${id}/reconstruct`)}
         />
       )}
@@ -125,7 +88,7 @@ export default function ImageAcquisition() {
 
         {images.length === 0 ? (
           <div className="text-center py-12 text-zinc-500 font-mono text-xs">
-            No photographs uploaded yet. Drag & drop image files above or use live camera capture.
+            No photographs uploaded yet. Drag &amp; drop image files above to begin.
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">

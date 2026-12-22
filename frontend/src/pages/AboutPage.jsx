@@ -41,7 +41,7 @@ export default function AboutPage() {
             <span>Objective</span>
           </div>
           <p className="text-zinc-400 text-[11px] leading-relaxed">
-            Reconstruct accurate, watertight, textured 3D digital models directly from standard 2D smartphone or webcam photographs without specialized LiDAR hardware.
+            Reconstruct accurate, watertight, textured 3D digital models directly from standard multi-view RGB photographs without specialized LiDAR hardware.
           </p>
         </div>
 

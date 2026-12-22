@@ -3,7 +3,6 @@ import {
   Compass,
   CheckCircle2,
   AlertCircle,
-  Camera,
   Sparkles,
   ArrowRight,
   RotateCw,
@@ -16,7 +15,6 @@ import { getAngleCoverage } from '../api/client';
 export default function CoverageRadar({
   projectId,
   imagesCount = 0,
-  onCaptureRequested,
   onProceedToReconstruct,
   className = ''
 }) {
@@ -234,19 +232,8 @@ export default function CoverageRadar({
           )}
 
           {/* Action Row */}
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {onCaptureRequested && (
-              <button
-                type="button"
-                onClick={onCaptureRequested}
-                className="btn-primary flex items-center space-x-1.5 px-3 py-1.5 text-xs tracking-tight"
-              >
-                <Camera className="w-3.5 h-3.5" />
-                <span>Snap Next Angle</span>
-              </button>
-            )}
-
-            {onProceedToReconstruct && data?.ready_for_3d && (
+          {onProceedToReconstruct && data?.ready_for_3d && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
                 onClick={onProceedToReconstruct}
@@ -255,8 +242,8 @@ export default function CoverageRadar({
                 <span>Reconstruct with Current Angles</span>
                 <ArrowRight className="w-3.5 h-3.5 text-zinc-400" />
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -259,7 +259,7 @@ class JobManager:
             engine_pref = str(load_dynamic_settings().get("engine_preference", "auto")).lower()
 
             # Unified Pipeline Logic:
-            # For 1 to 6 photos (e.g. webcam or upload of single objects like bottles, cups, shoes):
+            # For 1 to 6 photos (e.g. single objects like sculptures, bottles, cups, shoes):
             # 1) 100% Free Hugging Face Spaces (Hunyuan3D-2, Image-to-3D, TripoSG) unless local/offline forced
             # 2) Local Offline 3D Engine on CPU (100% offline, zero cost)
             if len(source_images) <= 6:

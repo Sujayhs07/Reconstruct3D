@@ -10,7 +10,7 @@ How it works:
 1. Contrast & Deblurring Enhancement:
    - Converts image to LAB color space and applies CLAHE (Contrast Limited Adaptive Histogram
      Equalization) to the L-channel to reveal faint boundaries and labels.
-   - Applies unsharp masking to sharpen soft smartphone/webcam edges.
+   - Applies unsharp masking to sharpen soft smartphone/camera edges.
 2. Silhouette & Visual Hull Segmentation:
    - Uses Gemini Vision visual grounding bounding box (if available) or central saliency cropping.
    - Combines Canny edge detection with Otsu thresholding to segment transparent and reflective edges.
@@ -52,7 +52,7 @@ class Local3DEngine:
         enhanced_lab = cv2.merge((cl, a, b))
         enhanced = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
 
-        # 2. Unsharp masking to sharpen soft webcam edges
+        # 2. Unsharp masking to sharpen soft input image edges
         gaussian = cv2.GaussianBlur(enhanced, (0, 0), 2.0)
         sharpened = cv2.addWeighted(enhanced, 1.35, gaussian, -0.35, 0)
         return sharpened
